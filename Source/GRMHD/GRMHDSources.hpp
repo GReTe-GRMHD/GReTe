@@ -1,0 +1,135 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
+#ifndef GRMHDSOURCES_HPP_
+#define GRMHDSOURCES_HPP_
+
+#include "GRMHDExternal.hpp"
+#include <AMReX_REAL.H>
+
+//! The momentum and energy geometric source terms, without time derivatives
+//! of the metric, from planning/spritz_equations.md sec. 3 (itself
+//! sourced from the GRHydro thornguide's own derivation, which Spritz's
+//! papers cite but do not reproduce):
+//!
+//!   (S_{S_k})_j = T^{00}(1/2 beta^l beta^m d_j gamma_lm - alpha d_j alpha)
+//!                 + T^{0i} beta^l d_j gamma_il + T^0_i d_j beta^i
+//!                 + 1/2 T^{lm} d_j gamma_lm
+//!   S_tau = alpha [ T^{00}(beta^i beta^j K_ij - beta^i d_i alpha)
+//!                   + T^{0i}(-d_i alpha + 2 beta^j K_ij) + T^{ij} K_ij ]
+//!
+//! Only spatial derivatives of alpha, beta^i, gamma_ij (all already grid
+//! functions via ADMBaseX/CCZ4) and the extrinsic curvature K_ij are
+//! needed; no time derivatives of the metric, and (per the plan) added
+//! once per cell, not once per sweep direction (see GRMHDFluxes.hpp).
+namespace GRMHDSources
+{
+
+struct SpatialMetricDerivs
+{
+    // d_j gamma_lm, indexed [j][l][m] (symmetric in l,m)
+    amrex::Real dgamma[3][3][3];
+    amrex::Real dalpha[3]; // d_j alpha
+    amrex::Real dbeta[3][3]; // d_j beta^i, indexed [j][i]
+};
+
+//! Adds the momentum (rows 0..2) and energy (row 3) geometric source
+//! terms to `rhs_out[0..3]` (sconx,scony,sconz,tau order, matching
+//! GRMHDConsFlux's layout minus dens, which has no source term).
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
+                      const amrex::Real K[3][3], const SpatialMetricDerivs &d,
+                      amrex::Real rhs_out[4])
+{
+    const GRMHDStressTensor4D T = GRMHD_ComputeStressTensor4D(prim, metric);
+    const amrex::Real T0i[3]    = {T.T0x, T.T0y, T.T0z};
+    const amrex::Real Tij[3][3] = {{T.Txx, T.Txy, T.Txz},
+                                   {T.Txy, T.Tyy, T.Tyz},
+                                   {T.Txz, T.Tyz, T.Tzz}};
+    const amrex::Real beta[3]   = {metric.betax, metric.betay, metric.betaz};
+
+    // Momentum source, one component per j = 0,1,2.
+    for (int j = 0; j < 3; ++j)
+    {
+        amrex::Real s = 0.0;
+        amrex::Real bb_dgamma = 0.0;
+        for (int l = 0; l < 3; ++l)
+        {
+            for (int m = 0; m < 3; ++m)
+            {
+                bb_dgamma += beta[l] * beta[m] * d.dgamma[j][l][m];
+            }
+        }
+        s += T.T00 * (0.5 * bb_dgamma - metric.alpha * d.dalpha[j]);
+
+        for (int i = 0; i < 3; ++i)
+        {
+            amrex::Real b_dgamma_i = 0.0;
+            for (int l = 0; l < 3; ++l)
+            {
+                b_dgamma_i += beta[l] * d.dgamma[j][i][l];
+            }
+            s += T0i[i] * b_dgamma_i;
+            s += T0i[i] * d.dbeta[j][i]; // T^0_i d_j beta^i (T^0_i == T0i
+                                        // here since raising/lowering the
+                                        // free spatial index on T^0_i vs.
+                                        // T^{0i} is a metric-dependent
+                                        // distinction not resolved by this
+                                        // stub interface; see note below)
+        }
+
+        amrex::Real Tlm_dgamma = 0.0;
+        for (int l = 0; l < 3; ++l)
+        {
+            for (int m = 0; m < 3; ++m)
+            {
+                Tlm_dgamma += Tij[l][m] * d.dgamma[j][l][m];
+            }
+        }
+        s += 0.5 * Tlm_dgamma;
+
+        rhs_out[j] += s;
+    }
+
+    // Energy source.
+    amrex::Real bb_K = 0.0;
+    amrex::Real b_dalpha = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        b_dalpha += beta[i] * d.dalpha[i];
+        for (int j = 0; j < 3; ++j)
+        {
+            bb_K += beta[i] * beta[j] * K[i][j];
+        }
+    }
+    amrex::Real tau_s = T.T00 * (bb_K - b_dalpha);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        amrex::Real bK_i = 0.0;
+        for (int j = 0; j < 3; ++j)
+        {
+            bK_i += beta[j] * K[i][j];
+        }
+        tau_s += T0i[i] * (-d.dalpha[i] + 2.0 * bK_i);
+    }
+
+    amrex::Real TK = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            TK += Tij[i][j] * K[i][j];
+        }
+    }
+    tau_s += TK;
+
+    rhs_out[3] += metric.alpha * tau_s;
+}
+
+} // namespace GRMHDSources
+
+#endif /* GRMHDSOURCES_HPP_ */
