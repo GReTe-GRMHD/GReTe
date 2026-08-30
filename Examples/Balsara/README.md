@@ -64,3 +64,33 @@ mpirun -n 1 ./Balsara3d.gnu.MPI.ex params_balsara1.txt
 
 Swap `params_balsara1.txt` for any of `params_balsara{2,3,4,5}.txt` to
 run the other tests.
+
+## Plotting
+
+`balsara_plot.py` makes a 4x2 `dens`/`B_y` figure for tests 1, 2, 3, 5
+(test 4 aborts -- see above), with no reference overlay. The
+Balsara parameter files do not request primitive plot variables
+(`amr.derive_plot_vars`), so the left column is the
+conserved `dens` (= sqrt(gamma) rho W; ~ rho only while the flow is slow)
+and `B_y` in the right column is recovered as `-d(Avecz)/dx` from the
+vector potential.
+
+Generate plotfiles first, one test per output directory so the runs
+don't overwrite each other's `plots/` (`amr.plot_int` is already 100 in
+the params files):
+
+```bash
+cd Examples/Balsara
+for n in 1 2 3 5; do
+  mpirun -n 1 ./Balsara3d.gnu.MPI.ex params_balsara$n.txt \
+    grteclyn.output_path=out_balsara$n
+done
+python3 balsara_plot.py \
+  --run 1=out_balsara1 --run 2=out_balsara2 \
+  --run 3=out_balsara3 --run 5=out_balsara5 --recenter --show-initial
+```
+
+Needs `numpy` + `matplotlib` and AMReX's `fextract.gnu.ex` (found via
+`$AMREX_HOME` or the sibling `amrex` checkout, or pass `--fextract PATH`).
+`--time T` picks the plotfile nearest sim-time `T` instead of the last
+one; `python3 balsara_plot.py --help` lists the rest.
