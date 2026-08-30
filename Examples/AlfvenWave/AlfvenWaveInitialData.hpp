@@ -22,9 +22,8 @@
 //!  - the GRMHD primitives (rho, press, eps, vel, Bvec) to the exact CP
 //!    wave solution;
 //!  - Avec directly, from a closed-form vector potential whose curl
-//!    reproduces the wave's B(x) exactly (see the derivation in this
-//!    file's comments, not given explicitly in
-//!    planning/grteclyn_echo_alfven_wave_plan.md, worked out here);
+//!    reproduces the wave's perturbation field; the uniform B^x = B0 is
+//!    carried by grmhd.B_background (see ComputeBFromA::BackgroundField);
 //!  - Psi = 0.
 //!
 //! Only the 1-D-along-x case is implemented with a closed-form vector
@@ -82,7 +81,6 @@ class AlfvenWaveInitialData
 
         Coordinates coords(amrex::IntVect(ix, iy, iz), m_dx);
         const amrex::Real x = coords.x;
-        const amrex::Real y = coords.y;
 
         const amrex::Real vA   = std::sqrt(m_vA2);
         const amrex::Real kx   = m_params.k * x;
@@ -116,21 +114,25 @@ class AlfvenWaveInitialData
         prim(ix, iy, iz, p_Bvecy) = By;
         prim(ix, iy, iz, p_Bvecz) = Bz;
 
-        // --- Vector potential (closed form, derived in this file's
-        // header comment): A_x = 0,
-        // A_y(x)    = -(eta*B0/k) cos(kx),
-        // A_z(x,y)  = B0*y - (eta*B0/k) sin(kx).
-        // curl(A) = (B0, eta*B0*cos(kx), eta*B0*sin(kx)) exactly. ---
+        // --- Vector potential for the perturbation only (closed form,
+        // derived in this file's header comment): A_x = 0,
+        // A_y(x) = -(eta*B0/k) cos(kx),
+        // A_z(x) = -(eta*B0/k) sin(kx),
+        // so that curl(A) = (0, eta*B0*cos(kx), eta*B0*sin(kx)).
+        //
+        // The uniform B^x = B0 cannot come from a periodic Avec (see
+        // ComputeBFromA::BackgroundField); params.txt sets it through
+        // grmhd.B_background. Checked by
+        // Tests/GRMHD/test_bfroma_periodic.cpp. ---
         cell[c_Avecx] = 0.0;
         cell[c_Avecy] = -(m_params.eta * m_params.B0 / m_params.k) * std::cos(kx);
         cell[c_Avecz] =
-            m_params.B0 * y - (m_params.eta * m_params.B0 / m_params.k) * std::sin(kx);
+            -(m_params.eta * m_params.B0 / m_params.k) * std::sin(kx);
         cell[c_Psi] = 0.0;
 
         // dens/scon/tau are left at zero here; AlfvenWaveLevel::initData()
         // runs a host-side prim2con pass immediately after this functor
-        // (RePrimAnd's prim2con is not GPU-annotated, see
-        // Source/GRMHD/GRHydroCon2Prim.hpp), matching GRMHDRHS.cpp's own
+        // (GRHydroCon2Prim::to_conserved), matching GRMHDRHS.cpp's own
         // pass structure.
     }
 

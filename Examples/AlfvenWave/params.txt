@@ -17,6 +17,14 @@ alfven_k = 1
 alfven_diagonal_2d = 0   # only the 1-D case is implemented, see
                         # AlfvenWaveInitialData.hpp
 
+# The uniform part of the wave's magnetic field, B^x = alfven_B0.  It must be
+# given here rather than through the vector potential: this domain is
+# periodic in all three directions, and no periodic Avec can produce a
+# uniform field (Stokes: the net flux through any coordinate plane is zero).
+# See Source/GRMHD/ComputeBFromA.hpp and
+# Tests/GRMHD/test_bfroma_periodic.cpp.  Must equal alfven_B0 above.
+grmhd.B_background = 1.0 0.0 0.0
+
 # ---- con2prim (RePrimAnd) ----
 con2prim_rho_atmo = 1.0e-10
 con2prim_rho_strict = 1.0e-5
@@ -30,24 +38,53 @@ xi_damping = 1.5
 
 # ---- domain: 1-D periodic box of length 2*pi along x, per
 # planning/grteclyn_echo_alfven_wave_plan.md sec. 5 ----
-n_cell = 32 4 4
-max_level = 0
-ref_ratio = 2
-prob_lo = 0.0 0.0 0.0
-prob_hi = 6.283185307 0.785398163 0.785398163
-is_periodic = 1 1 1
+amr.n_cell = 32 8 8
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.n_proper = 2
+evolution.num_ghosts = 6
+geometry.prob_extent = 6.283185307 1.570796327 1.570796327
+geometry.is_periodic = 1 1 1
 
-# ---- CCZ4/gauge parameters (irrelevant here since the metric should
-# stay flat; left at GRTeclyn defaults) ----
-formulation = 0
-kappa1 = 0.1
-kappa2 = 0.0
-kappa3 = 1.0
-covariantZ4 = 1
-sigma = 0.1
+# ---- fixed (Cowling) spacetime ----
+# The ECHO circularly-polarized Alfven wave is a special-relativistic test:
+# its analytic solution assumes a fixed Minkowski background.  Flat space
+# filled with uniform-density matter does not solve Einstein's equations, so
+# evolving CCZ4 with back-reaction pulls the metric off flat immediately
+# (alpha drops from 1 to 0.84 within three RHS evaluations) and the wave
+# stops being the one we are comparing against.  Set to 0 only to study that
+# back-reaction deliberately.
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: with fixed_spacetime = 1 the
+# CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation = 0
+ccz4.kappa1 = 0.1
+ccz4.kappa2 = 0.0
+ccz4.kappa3 = 1.0
+ccz4.covariantZ4 = 1
+evolution.sigma = 0.1
 
 # ---- time stepping ----
-stop_time = 6.5
-max_steps = 100000
-checkpoint_interval = -1
-plot_interval = 10
+evolution.stop_time = 6.5
+evolution.max_steps = 100000
+amr.check_int = -1
+amr.plot_int = 10
+
+# ---- fluid scheme selector ----
+# 0 (default) = the legacy GRMHDSweepDirection path (GRMHDFluxes.hpp).
+# 1           = SotonAFDFluid, the AFD-WENO(5,3) path with the per-face
+#               metric and the eq. (14) correction.
+#
+# Path 0 is not usable: it calls GRMHD_FluxJacobian, a stub that aborts
+# (GRMHDExternal.cpp).
+#
+# Path 1 requires evolution.num_ghosts >= 6, because the AFD sweep reads
+# Avec/Psi out to +-6 cells along the swept direction.  GRTeclyn's
+# BaseParameterChecker requires num_ghosts <= amr.blocking_factor, AMReX
+# requires blocking_factor to divide every amr.n_cell entry, and
+# n_proper*max(1, blocking_factor/2) >= num_ghosts.  Hence the grid above is
+# 32 8 8 with blocking_factor = 8 and num_ghosts = 6; the transverse extent
+# was doubled alongside n_cell to keep the cells cubic (dx = 2*pi/32 in all
+# three directions).
+grmhd.use_soton_afd = 1

@@ -7,12 +7,16 @@
 
 #include "AlfvenWaveLevel.hpp"
 #include "AlfvenWaveInitialData.hpp"
-#include "CCZ4RHSWithMatter.hpp"
+#include "CCZ4Geometry.hpp"
+#include "CCZ4RHS.hpp"
+#include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
-#include "FixedGridsTaggingCriterion.hpp"
-#include "GRMHD.hpp"
+#include "GRMHDExternal.hpp"
+#include "IntegratedMovingPunctureGauge.hpp"
+#include "SimulationParameters.hpp"
+#include "StateTypes.hpp"
 #include "StateVariables.hpp"
-#include <AMReX_ParallelFor.H>
+#include "TensorAlgebra.hpp"
 #include <AMReX_ParmParse.H>
 
 using namespace amrex;
@@ -38,7 +42,7 @@ void AlfvenWaveLevel::ensure_aux_multifabs()
     if (!m_con2prim)
     {
         m_con2prim =
-            std::make_unique<GRHydroCon2Prim>(simParams().con2prim_params);
+            std::make_unique<GRHydroCon2Prim>(SimulationParameters::con2prim_params());
     }
 }
 
@@ -106,7 +110,7 @@ void AlfvenWaveLevel::initData()
     m_prim_mf->setVal(0.0);
 
     const Real dx = Geom().CellSize(0);
-    const AlfvenWaveInitialData initial_data(simParams().initial_params, dx);
+    const AlfvenWaveInitialData initial_data(SimulationParameters::initial_params(), dx);
 
     static_assert(std::is_trivially_copyable_v<AlfvenWaveInitialData>,
                  "AlfvenWaveInitialData needs to be device copyable");
@@ -123,9 +127,14 @@ void AlfvenWaveLevel::initData()
     }
     Gpu::streamSynchronize();
 
-    // curl(Avec) -> prim_mf's Bvec (should already match the analytic
-    // Bvec AlfvenWaveInitialData also wrote directly; not cross-checked
-    // here; see the note in GRMHDRHS.cpp's own curl pass).
+    // background + curl(Avec) -> prim_mf's Bvec, overwriting the analytic
+    // Bvec AlfvenWaveInitialData wrote directly.  The two must agree: the
+    // uniform B0 x^ comes from the background (it cannot be carried by a
+    // periodic Avec; see ComputeBFromA::BackgroundField), and the
+    // perturbation from curl(Avec).  Uses GRMHD_BackgroundField() rather
+    // than a local value so this pass and GRMHDRHS.cpp's own curl pass can
+    // never disagree about the background.
+    const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
         const Box &bx                 = mfi.growntilebox(2);
@@ -152,7 +161,7 @@ void AlfvenWaveLevel::initData()
                        Real B_out[3];
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
                                           Az_along_x, Ay_along_x, Ax_along_y,
-                                          dx, B_out);
+                                          dx, background, B_out);
                        prim(ix, iy, iz, p_Bvecx) = B_out[0];
                        prim(ix, iy, iz, p_Bvecy) = B_out[1];
                        prim(ix, iy, iz, p_Bvecz) = B_out[2];
@@ -173,11 +182,11 @@ void AlfvenWaveLevel::initData()
 
         const auto lo = bx.smallEnd();
         const auto hi = bx.bigEnd();
-        for (int iz = lo.z; iz <= hi.z; ++iz)
+        for (int iz = lo[2]; iz <= hi[2]; ++iz)
         {
-            for (int iy = lo.y; iy <= hi.y; ++iy)
+            for (int iy = lo[1]; iy <= hi[1]; ++iy)
             {
-                for (int ix = lo.x; ix <= hi.x; ++ix)
+                for (int ix = lo[0]; ix <= hi[0]; ++ix)
                 {
                     GRMHDPrimState p{};
                     p.rho   = prim(ix, iy, iz, p_rho);
@@ -226,25 +235,53 @@ void AlfvenWaveLevel::specificEvalRHS(amrex::MultiFab &a_soln,
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);
 
-    // --- CCZ4 sector RHS (chi, h_ij, K, A_ij, Theta, Gamma, lapse,
-    // shift), via the generic CCZ4RHSWithMatter<GRMHD> machinery;
-    // this also calls GRMHD::compute_emtensor internally (the genuine
-    // matter/CCZ4 coupling point) but its add_matter_rhs is a
-    // documented no-op (see Source/GRMHD/GRMHD.hpp). ---
+    // Under the Cowling approximation the spacetime is held fixed: the
+    // CCZ4 sector gets an identically zero RHS and the matter sources below
+    // are skipped entirely.  See SimulationParameters::fixed_spacetime for
+    // why this is the default for this test.
+    const bool fixed_spacetime = SimulationParameters::fixed_spacetime();
+
+    // --- Vacuum CCZ4 and gauge sector. Matter sources are added below
+    // after GRMHD_ComputeRHS has refreshed the separate primitive cache. ---
     const Real dx = Geom().CellSize(0);
-    CCZ4RHSWithMatter<GRMHD> ccz4_matter(GRMHD{}, simParams().ccz4_params, dx,
-                                        simParams().sigma,
-                                        simParams().formulation,
-                                        /*G_Newton=*/1.0);
+    CCZ4RHS<> ccz4_rhs(dx);
+    CCZ4_params_t ccz4_params;
+    ccz4_params.fill_params();
+    IntegratedMovingPunctureGauge<FourthOrderDerivatives> gauge_rhs(dx);
 
     const auto &soln_arrays = a_soln.const_arrays();
     const auto &rhs_arrays  = a_rhs.arrays();
+    if (fixed_spacetime)
+    {
+        // Zero the CCZ4/gauge rows rather than skipping them: a_rhs is not
+        // guaranteed to arrive zeroed, and GRMHD_ComputeRHS below writes
+        // only the matter rows.
+        ParallelFor(
+            a_soln,
+            [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
+            {
+                auto rhs_cell = rhs_arrays[box_no].cellData(ix, iy, iz);
+                for (int comp = 0; comp < NUM_CCZ4_VARS; ++comp)
+                {
+                    rhs_cell[comp] = 0.0;
+                }
+            });
+    }
+    else
+    {
     ParallelFor(a_soln,
                [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
                {
-                   ccz4_matter(ix, iy, iz, rhs_arrays[box_no],
-                              soln_arrays[box_no]);
+                   ccz4_rhs.compute_chi_and_h_ij(
+                       ix, iy, iz, rhs_arrays[box_no], soln_arrays[box_no]);
+                   ccz4_rhs.compute_A_ij_and_Theta_and_Gamma(
+                       ix, iy, iz, rhs_arrays[box_no], soln_arrays[box_no]);
+                   gauge_rhs.calculate_rhs(
+                       ix, iy, iz, rhs_arrays[box_no], soln_arrays[box_no]);
+                   ccz4_rhs.apply_dissipation(
+                       ix, iy, iz, rhs_arrays[box_no], soln_arrays[box_no]);
                });
+    }
     Gpu::streamSynchronize();
 
     // --- GRMHD sector RHS: dens/scon/tau (AFD+HLLE+sources) and
@@ -252,7 +289,84 @@ void AlfvenWaveLevel::specificEvalRHS(amrex::MultiFab &a_soln,
     // CCZ4RHSWithMatter's (no-op) add_matter_rhs left in those
     // components. ---
     GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf,
-                     *m_con2prim, dx, simParams().xi_damping);
+                     *m_con2prim, dx, SimulationParameters::xi_damping(),
+                     SimulationParameters::initial_params().adiab_gamma);
+
+    // --- Matter source coupling for the separate primitive-cache design.
+    // This is the same CCZ4/BSSN source update as CCZ4RHSWithMatter, but
+    // obtains GRMHD primitives from m_prim_mf instead of the evolved state. ---
+    if (fixed_spacetime)
+    {
+        return; // no back-reaction: the CCZ4 rows stay at the zero set above
+    }
+
+    const auto &prim_arrays = m_prim_mf->const_arrays();
+    ParallelFor(a_rhs,
+               [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
+               {
+                   const auto state_cell =
+                       soln_arrays[box_no].cellData(ix, iy, iz);
+                   const auto prim = prim_arrays[box_no];
+                   const CCZ4Vars vars(state_cell);
+                   const auto h_UU = CCZ4Geometry::compute_inverse_metric(vars);
+
+                   GRMHDPrimState primitive{};
+                   primitive.rho   = prim(ix, iy, iz, p_rho);
+                   primitive.press = prim(ix, iy, iz, p_press);
+                   primitive.eps   = prim(ix, iy, iz, p_eps);
+                   primitive.velx  = prim(ix, iy, iz, p_velx);
+                   primitive.vely  = prim(ix, iy, iz, p_vely);
+                   primitive.velz  = prim(ix, iy, iz, p_velz);
+                   primitive.Bx    = prim(ix, iy, iz, p_Bvecx);
+                   primitive.By    = prim(ix, iy, iz, p_Bvecy);
+                   primitive.Bz    = prim(ix, iy, iz, p_Bvecz);
+
+                   GRMetricState metric{};
+                   metric.alpha = vars.lapse();
+                   metric.betax = vars.shift(0);
+                   metric.betay = vars.shift(1);
+                   metric.betaz = vars.shift(2);
+                   metric.gxx   = vars.h(0, 0) / vars.chi();
+                   metric.gxy   = vars.h(0, 1) / vars.chi();
+                   metric.gxz   = vars.h(0, 2) / vars.chi();
+                   metric.gyy   = vars.h(1, 1) / vars.chi();
+                   metric.gyz   = vars.h(1, 2) / vars.chi();
+                   metric.gzz   = vars.h(2, 2) / vars.chi();
+
+                   const emtensor_t em = GRMHD_ComputeEMTensor(
+                       primitive, vars.chi(), h_UU, metric);
+                   constexpr Real coupling = 8.0 * M_PI;
+                   const Real rho = coupling * em.rho;
+                   const Real trS = coupling * em.trS;
+                   const Real ccz4_coeff = 1.0 - ccz4_params.bssn_coeff;
+                   auto rhs_cell = rhs_arrays[box_no].cellData(ix, iy, iz);
+
+                   rhs_cell[c_K] += 0.5 * vars.lapse() *
+                       (ccz4_coeff * (trS - 3.0 * rho) +
+                        ccz4_params.bssn_coeff * (trS + rho));
+                   rhs_cell[c_Theta] = ccz4_coeff *
+                       (rhs_cell[c_Theta] - vars.lapse() * rho);
+
+                   Tensor::Rank2 S_TF = em.S;
+                   FOR (i, j) { S_TF(i, j) *= coupling; }
+                   CCZ4Geometry::make_trace_free(S_TF, vars, h_UU);
+                   FOR2_SYM(i, j)
+                   {
+                       rhs_cell[sym_var_idx(c_A11, i, j)] -=
+                           vars.chi() * vars.lapse() * S_TF(i, j);
+                   }
+                   FOR (i)
+                   {
+                       Real gamma_source = 0.0;
+                       FOR (j)
+                       {
+                           gamma_source -= 2.0 * vars.lapse() * h_UU(i, j) *
+                                           coupling * em.j(j);
+                       }
+                       rhs_cell[c_Gamma1 + i] += gamma_source;
+                   }
+               });
+    Gpu::streamSynchronize();
 }
 
 void AlfvenWaveLevel::tag_cells(amrex::TagBoxArray &tags,
