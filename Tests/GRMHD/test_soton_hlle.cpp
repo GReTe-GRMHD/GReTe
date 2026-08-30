@@ -49,13 +49,13 @@ struct GRMetricState
 
 // Mirrors the declaration in Source/GRMHD/GRMHDExternal.hpp:67-70; a
 // default argument may be given only once per translation unit, and
-// SotonHLLE.hpp's definition (included below) intentionally omits the
-// `= -1.0` defaults, exactly as GRMHDExternal.hpp does for real builds.
+// SotonHLLE.hpp's definition (included below) carries the `= -1.0`
+// defaults, so this forward declaration must not repeat them.
 AMREX_GPU_HOST_DEVICE void
 GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
            const GRMetricState &metric, int direction,
            amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
-           amrex::Real cs2_L = -1.0, amrex::Real cs2_R = -1.0);
+           amrex::Real cs2_L, amrex::Real cs2_R);
 
 #include "SotonHLLE.hpp"
 
