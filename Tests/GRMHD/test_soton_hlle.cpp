@@ -47,6 +47,16 @@ struct GRMetricState
 #define AMREX_FORCE_INLINE
 #endif
 
+// Mirrors the declaration in Source/GRMHD/GRMHDExternal.hpp:67-70; a
+// default argument may be given only once per translation unit, and
+// SotonHLLE.hpp's definition (included below) intentionally omits the
+// `= -1.0` defaults, exactly as GRMHDExternal.hpp does for real builds.
+AMREX_GPU_HOST_DEVICE void
+GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
+           const GRMetricState &metric, int direction,
+           amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
+           amrex::Real cs2_L = -1.0, amrex::Real cs2_R = -1.0);
+
 #include "SotonHLLE.hpp"
 
 #include <cassert>
@@ -396,6 +406,48 @@ static void test_floors_do_not_perturb_healthy_states()
         check_close(sf.U[n], want[n], 1.0e-13, "U (floors inactive)");
 }
 
+//! An explicitly supplied cs^2 must be used verbatim for the wave speeds,
+//! while a negative one falls back to the gamma law, matching the
+//! cs_l/cs_r arguments Soton_HLLE2.cc's computeflux* take.  The conserved
+//! state and the physical fluxes must not depend on cs^2 at all.
+static void test_explicit_sound_speed_is_used()
+{
+    GRMHDPrimState p = oblique_state();
+    p.Bx = 0.0;
+    p.By = 0.0;
+    p.Bz = 0.0; // B = 0 so the MHD speeds reduce to Banyuls exactly
+    const GRMetricState g = curved_metric();
+    const Real gamma = 5.0 / 3.0;
+
+    // A cs^2 deliberately different from the gamma-law value.
+    const Real cs2_explicit = 0.09;
+
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        Real want_m, want_p;
+        ref_banyuls_speeds(p, g, dir, cs2_explicit, want_m, want_p);
+        const auto sf =
+            SotonHLLE::state_and_flux(p, g, dir, gamma, cs2_explicit);
+        check_close(sf.lambda_minus, want_m, 1.0e-13, "lambda_m (explicit cs2)");
+        check_close(sf.lambda_plus, want_p, 1.0e-13, "lambda_p (explicit cs2)");
+
+        // Negative cs2 => gamma-law fallback, identical to the 4-arg call.
+        const auto fallback = SotonHLLE::state_and_flux(p, g, dir, gamma, -1.0);
+        const auto legacy = SotonHLLE::state_and_flux(p, g, dir, gamma);
+        check_close(fallback.lambda_minus, legacy.lambda_minus, 1.0e-15,
+                    "lambda_m (gamma-law fallback)");
+        check_close(fallback.lambda_plus, legacy.lambda_plus, 1.0e-15,
+                    "lambda_p (gamma-law fallback)");
+
+        // cs^2 must not touch U or F.
+        for (int n = 0; n < 5; ++n)
+        {
+            check_close(sf.U[n], legacy.U[n], 1.0e-15, "U (cs2-independent)");
+            check_close(sf.F[n], legacy.F[n], 1.0e-15, "F (cs2-independent)");
+        }
+    }
+}
+
 int main()
 {
     test_tau_matches_spritz();
@@ -406,6 +458,7 @@ int main()
     test_wave_speeds_sane_with_field();
     test_degenerate_states_stay_finite();
     test_floors_do_not_perturb_healthy_states();
+    test_explicit_sound_speed_is_used();
     std::printf("test_soton_hlle: all checks passed\n");
     return 0;
 }

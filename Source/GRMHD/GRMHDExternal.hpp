@@ -59,14 +59,14 @@ struct GRMetricState
     amrex::Real gxx, gxy, gxz, gyy, gyz, gzz;
 };
 
-//! HLLE Riemann solver: given the two AFD-reconstructed primitive
-//! boundary states at an interface (see GRMHDFluxes.hpp step 2-3) and the
-//! local metric, return the numerical flux for dens/scon/tau.
-//! `direction` is 0/1/2 for x/y/z (the swept direction, see
-//! GRMHDFluxes.hpp's dimension-by-dimension sweep).
-void GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
-                const GRMetricState &metric, int direction,
-                GRMHDConsFlux &flux_star);
+//! HLLE Riemann solver: numerical flux for dens/scon/tau from the two
+//! primitive states at a face and the metric there. `direction` is 0/1/2 for
+//! x/y/z.
+AMREX_GPU_HOST_DEVICE void
+GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
+           const GRMetricState &metric, int direction,
+           amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
+           amrex::Real cs2_L = -1.0, amrex::Real cs2_R = -1.0);
 
 //! Flux Jacobian dF^direction/dQ for the 5x5 (dens,sconx,scony,sconz,tau)
 //! subsystem, evaluated at a cell centre. B^i enters as a fixed parameter
@@ -89,7 +89,7 @@ void GRMHD_FluxJacobian(const GRMHDConsState &cons,
 //! function's implementation, matching ScalarField's own convention.
 emtensor_t GRMHD_ComputeEMTensor(const GRMHDPrimState &prim,
                                  amrex::Real chi,
-                                 const Tensor<2, amrex::Real> &h_UU,
+                                 const Tensor::Rank2 &h_UU,
                                  const GRMetricState &metric);
 
 //! The raw (upper-index, 4-D) stress-energy tensor components T^{00},
@@ -113,5 +113,7 @@ struct GRMHDStressTensor4D
 GRMHDStressTensor4D
 GRMHD_ComputeStressTensor4D(const GRMHDPrimState &prim,
                             const GRMetricState &metric);
+
+#include "SotonHLLE.hpp"
 
 #endif /* GRMHDEXTERNAL_HPP_ */

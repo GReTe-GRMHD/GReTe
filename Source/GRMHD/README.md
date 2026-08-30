@@ -22,7 +22,7 @@ Treat everything here as a structural first draft, not working code.
 | `AFDAO5.hpp` | The AFD-WENO AO(5,3) reconstruction (`weno_recon_o5`) and boundary-zone derivative (`weno_bz_o5`) kernels, ported from `afd/afd_weno_generated.c` (see `planning/afd_weno_vs_finite_volume.md`). |
 | `GRHydroPrimVariables.hpp` | Component indices for the derived-primitives cache (its own `amrex::MultiFab`, not part of the MoL state -- see the plan sec. 3). |
 | `GRHydroVars.hpp`, `GRHydroD1Vars.hpp`, `GRHydroD2Vars.hpp`, `GRHydroAdvecVars.hpp` | The `matter_t::Vars`/`D1Vars`/`D2Vars`/`AdvecVars` types `CCZ4RHSWithMatter` requires. The D1/D2/Advec ones are deliberately empty beyond their CCZ4 base classes -- see their own header comments for why. |
-| `GRMHDExternal.hpp`/`.cpp` | **The three externally-supplied pieces** (HLLE solver, flux Jacobian, stress-energy tensor) as declared-but-`amrex::Abort()`-stubbed functions. Replace `GRMHDExternal.cpp` (or exclude it from `Make.package` and link a real implementation) once these are available. |
+| `GRMHDExternal.hpp`/`.cpp`, `SotonHLLE.hpp` | Soton GRMHD HLLE is implemented in GPU-callable form. The flux Jacobian and stress-energy projections remain `amrex::Abort()` stubs. |
 | `GRHydroCon2Prim.hpp`/`.cpp` | Con2prim/prim2con via RePrimAnd's real C++ API (`EOS_Toolkit::con2prim_mhd`), following the pattern documented in `planning/asterx_reprimand_con2prim.md`. Host-only (RePrimAnd's API is not GPU-annotated). |
 | `GRMHDFluxes.hpp` | The dimension-by-dimension AFD+HLLE flux-divergence update for `dens,scon,tau`. |
 | `GRMHDSources.hpp` | The metric-derivative-free geometric source terms, ported from `planning/spritz_equations.md` sec. 3. |
@@ -70,3 +70,19 @@ visibility:
   assumes a separate, manually-managed `amrex::MultiFab` for the
   primitives cache works, which needed no core changes to write, but was
   not tested.
+- **`SotonHLLE.hpp`**: the characteristic speeds default to the ideal-gas
+  sound speed $c_s^2 = \Gamma p/(\rho h)$. The Cactus thorn this is ported
+  from (`Soton_HLLE2.cc`) takes `cs_l`/`cs_r` from its caller instead.
+  `state_and_flux`/`GRMHD_HLLE` now accept an explicit `cs2` for exactly
+  that reason, but nothing supplies one yet -- so for any EOS other than a
+  gamma law, the Riemann solver's wave speeds are inconsistent with the
+  EOS `GRHydroCon2Prim` recovers primitives with (RePrimAnd). Wiring
+  RePrimAnd's sound speed from the primitives cache through
+  `GRMHDFluxes.hpp`/`SotonAFDFluid.hpp` into these calls is open work.
+- **`SotonHLLE.hpp`**: the thorn's pure-GRHD Banyuls wave-speed branch
+  (used when the field is negligible) is not ported; the MHD expression is
+  used unconditionally. `Tests/GRMHD/test_soton_hlle.cpp` asserts the two
+  agree at $B^i = 0$, so this is a simplification, not an approximation.
+- **`SotonHLLE.hpp`**: the thorn's electron-fraction component (`DYe`) is
+  not carried -- this project's conserved subsystem is `dens,scon,tau`
+  only (see `GRMHDExternal.hpp`'s `GRMHDConsState`).

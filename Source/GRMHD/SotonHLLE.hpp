@@ -57,8 +57,17 @@ struct StateAndFlux
     Real lambda_plus;
 };
 
+//! \param gamma   adiabatic index, used only when `cs2_in` is negative
+//! \param cs2_in  the EOS sound speed squared at this state.  Negative
+//!                means "derive it from the ideal-gas relation
+//!                cs^2 = gamma p / (rho h)".  Soton_HLLE2.cc takes this
+//!                from the caller (cs_l/cs_r) rather than assuming a
+//!                gamma law; this parameter is that interface.  Wiring
+//!                RePrimAnd's EOS through to it is still open; see
+//!                Source/GRMHD/README.md.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE StateAndFlux
-state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma)
+state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
+               Real cs2_in = -1.0)
 {
     AMREX_ASSERT(dir >= 0 && dir < 3);
     AMREX_ASSERT(gamma > 1.0);
@@ -116,7 +125,8 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma)
     out.F[4] = tau * vhat + sqrtg * alpha * pstar * v[dir] -
                sqrtg * alpha * alpha * b0 * Bdir_over_W;
 
-    const Real cs2 = clamp01(gamma * press / (rho * h));
+    const Real cs2 =
+        clamp01(cs2_in >= 0.0 ? cs2_in : gamma * press / (rho * h));
     const Real va2 = b2 / (rho * h + b2);
     const Real u2 = clamp01(va2 + cs2 * (1.0 - va2));
     Real guu[3]; inverse_diagonal(g, guu);
@@ -141,7 +151,8 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
            const GRMetricState &metric, int direction,
-           amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star)
+           amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
+           amrex::Real cs2_L, amrex::Real cs2_R)
 {
     GRMHDPrimState left = prim_L;
     GRMHDPrimState right = prim_R;
@@ -151,8 +162,10 @@ GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
     BL[direction] = normal_B;
     BR[direction] = normal_B;
 
-    const auto L = SotonHLLE::state_and_flux(left, metric, direction, adiabatic_gamma);
-    const auto R = SotonHLLE::state_and_flux(right, metric, direction, adiabatic_gamma);
+    const auto L = SotonHLLE::state_and_flux(left, metric, direction,
+                                             adiabatic_gamma, cs2_L);
+    const auto R = SotonHLLE::state_and_flux(right, metric, direction,
+                                             adiabatic_gamma, cs2_R);
     const amrex::Real sL = L.lambda_minus < R.lambda_minus ?
                                (L.lambda_minus < 0.0 ? L.lambda_minus : 0.0) :
                                (R.lambda_minus < 0.0 ? R.lambda_minus : 0.0);
