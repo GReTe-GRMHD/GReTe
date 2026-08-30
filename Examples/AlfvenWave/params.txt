@@ -38,12 +38,12 @@ xi_damping = 1.5
 
 # ---- domain: 1-D periodic box of length 2*pi along x, per
 # planning/grteclyn_echo_alfven_wave_plan.md sec. 5 ----
-amr.n_cell = 32 8 8
+amr.n_cell = 32 16 16
 amr.max_level = 0
-amr.blocking_factor = 8
+amr.blocking_factor = 16
 amr.n_proper = 2
-evolution.num_ghosts = 6
-geometry.prob_extent = 6.283185307 1.570796327 1.570796327
+evolution.num_ghosts = 9
+geometry.prob_extent = 6.283185307 3.141592654 3.141592654
 geometry.is_periodic = 1 1 1
 
 # ---- fixed (Cowling) spacetime ----
@@ -79,8 +79,14 @@ amr.plot_int = 10
 # Path 0 is not usable: it calls GRMHD_FluxJacobian, a stub that aborts
 # (GRMHDExternal.cpp).
 #
-# Path 1 requires evolution.num_ghosts >= 6, because the AFD sweep reads
-# Avec/Psi out to +-6 cells along the swept direction.  GRTeclyn's
+# Path 1 requires evolution.num_ghosts >= 9.  ComputeBFromA::curl reaches
+# +-5 (AFDAO5::afd_deriv_o5), and the AFD sweep applies that curl stencil on
+# top of its own +-2 slot and +-2 d_iA stencils, so along the swept direction
+# Avec/Psi is read out to 2+2+5 = 9.  It was 6 while the curl used the
+# design-order-4 weno_deriv_o5 and reached only +-2.  num_ghosts <=
+# blocking_factor then forces blocking_factor = 16, which must divide every
+# n_cell entry, hence the transverse counts below are 16, with the
+# transverse extent following so the cells stay cubic.  GRTeclyn's
 # BaseParameterChecker requires num_ghosts <= amr.blocking_factor, AMReX
 # requires blocking_factor to divide every amr.n_cell entry, and
 # n_proper*max(1, blocking_factor/2) >= num_ghosts.  Hence the grid above is

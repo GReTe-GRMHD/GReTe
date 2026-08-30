@@ -143,20 +143,22 @@ void AlfvenWaveLevel::initData()
         ParallelFor(bx,
                    [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
                    {
-                       Real Az_along_y[5];
-                       Real Ay_along_z[5];
-                       Real Ax_along_z[5];
-                       Real Az_along_x[5];
-                       Real Ay_along_x[5];
-                       Real Ax_along_y[5];
-                       for (int o = -2; o <= 2; ++o)
+                       constexpr int nS = ComputeBFromA::stencil_size;
+                       constexpr int cS = ComputeBFromA::stencil_centre;
+                       Real Az_along_y[nS];
+                       Real Ay_along_z[nS];
+                       Real Ax_along_z[nS];
+                       Real Az_along_x[nS];
+                       Real Ay_along_x[nS];
+                       Real Ax_along_y[nS];
+                       for (int o = -cS; o < nS - cS; ++o)
                        {
-                           Az_along_y[o + 2] = state(ix, iy + o, iz, c_Avecz);
-                           Ay_along_z[o + 2] = state(ix, iy, iz + o, c_Avecy);
-                           Ax_along_z[o + 2] = state(ix, iy, iz + o, c_Avecx);
-                           Az_along_x[o + 2] = state(ix + o, iy, iz, c_Avecz);
-                           Ay_along_x[o + 2] = state(ix + o, iy, iz, c_Avecy);
-                           Ax_along_y[o + 2] = state(ix, iy + o, iz, c_Avecx);
+                           Az_along_y[o + cS] = state(ix, iy + o, iz, c_Avecz);
+                           Ay_along_z[o + cS] = state(ix, iy, iz + o, c_Avecy);
+                           Ax_along_z[o + cS] = state(ix, iy, iz + o, c_Avecx);
+                           Az_along_x[o + cS] = state(ix + o, iy, iz, c_Avecz);
+                           Ay_along_x[o + cS] = state(ix + o, iy, iz, c_Avecy);
+                           Ax_along_y[o + cS] = state(ix, iy + o, iz, c_Avecx);
                        }
                        Real B_out[3];
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,

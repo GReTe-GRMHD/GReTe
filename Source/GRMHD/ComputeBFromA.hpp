@@ -12,14 +12,18 @@
 
 //! B^i = B^i_background + [ijk] d_j A_k / sqrt(det gamma_ij),
 //!
-//! Per planning/grete_grmhd_extension_plan.md sec. 6 ("possibly using AFD
-//! again"): uses the same AFD AO(5,3) pointwise-derivative kernel
-//! (weno_deriv_o5) rather than a plain 2nd-order central difference (as
-//! e.g. AsterX's computeBfromA.cxx currently does; see
-//! planning/matter_variables.md), so B's accuracy matches the rest of
-//! the scheme instead of silently reverting to 2nd order at this one
-//! step. As with VectorPotentialRHS.hpp, no Riemann solver is involved;
-//! this is a smooth differential identity, not a conservation law.
+//! computed once per RHS evaluation into the primitive cache
+//! (GRHydroPrimVariables.hpp), which con2prim and the fluxes read. [ijk] is
+//! the Levi-Civita symbol. The caller supplies `sqrt_det_gamma`; the uniform
+//! background is a vector B^i and is added after the division.
+//!
+//! The kernel is `AFDAO5::afd_deriv_o5`, the flux-difference form, not
+//! `weno_deriv_o5`. The latter returns the AO(5,3) centre derivative, whose
+//! design order is 4; a 5-point centred stencil admits no 5th-order first
+//! derivative. Because B feeds con2prim, the fluxes and the stress-energy
+//! tensor alike, that 4th-order B capped the whole evolution at 4th order
+//! even though the isolated fluid sweep is 5th, measured end to end, see
+//! CHANGES.md and Tests/GRMHD/test_afd_deriv_order.cpp.
 //!
 //! Using the flat Levi-Civita symbol on components, valid for the
 //! diagonal-metric cases this project currently targets (see the same
@@ -50,23 +54,36 @@ struct BackgroundField
     amrex::Real Bz{0.0};
 };
 
-//! `dAk_dxj_stencils[j][k]` must hold A_k evaluated at offsets -2..+2
-//! along direction j, for every (j,k) pair actually needed:
-//! B^x needs d_y A_z, d_z A_y; B^y needs d_z A_x, d_x A_z;
-//! B^z needs d_x A_y, d_y A_x.
+//! Each stencil must hold A_k evaluated at offsets
+//! -AFDAO5::afd_deriv_reach_lo .. +AFDAO5::afd_deriv_reach_hi along
+//! direction j, with the centre at index `stencil_centre`, for every (j,k)
+//! pair actually needed: B^x needs d_y A_z, d_z A_y; B^y needs d_z A_x,
+//! d_x A_z; B^z needs d_x A_y, d_y A_x.
+//!
+//! Callers must have that many valid ghost cells along each direction.
+
+//! Number of points each stencil must carry, and the index of the centre.
+inline constexpr int stencil_size =
+    AFDAO5::afd_deriv_reach_lo + AFDAO5::afd_deriv_reach_hi + 1;
+inline constexpr int stencil_centre = AFDAO5::afd_deriv_reach_lo;
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-curl(const amrex::Real Az_along_y[5], const amrex::Real Ay_along_z[5],
-    const amrex::Real Ax_along_z[5], const amrex::Real Az_along_x[5],
-    const amrex::Real Ay_along_x[5], const amrex::Real Ax_along_y[5],
+curl(const amrex::Real Az_along_y[stencil_size],
+    const amrex::Real Ay_along_z[stencil_size],
+    const amrex::Real Ax_along_z[stencil_size],
+    const amrex::Real Az_along_x[stencil_size],
+    const amrex::Real Ay_along_x[stencil_size],
+    const amrex::Real Ax_along_y[stencil_size],
     amrex::Real dx, const BackgroundField &background,
     amrex::Real B_out[3])
 {
-    const amrex::Real dAz_dy = AFDAO5::weno_deriv_o5(&Az_along_y[2], dx);
-    const amrex::Real dAy_dz = AFDAO5::weno_deriv_o5(&Ay_along_z[2], dx);
-    const amrex::Real dAx_dz = AFDAO5::weno_deriv_o5(&Ax_along_z[2], dx);
-    const amrex::Real dAz_dx = AFDAO5::weno_deriv_o5(&Az_along_x[2], dx);
-    const amrex::Real dAy_dx = AFDAO5::weno_deriv_o5(&Ay_along_x[2], dx);
-    const amrex::Real dAx_dy = AFDAO5::weno_deriv_o5(&Ax_along_y[2], dx);
+    constexpr int c = stencil_centre;
+    const amrex::Real dAz_dy = AFDAO5::afd_deriv_o5(&Az_along_y[c], dx);
+    const amrex::Real dAy_dz = AFDAO5::afd_deriv_o5(&Ay_along_z[c], dx);
+    const amrex::Real dAx_dz = AFDAO5::afd_deriv_o5(&Ax_along_z[c], dx);
+    const amrex::Real dAz_dx = AFDAO5::afd_deriv_o5(&Az_along_x[c], dx);
+    const amrex::Real dAy_dx = AFDAO5::afd_deriv_o5(&Ay_along_x[c], dx);
+    const amrex::Real dAx_dy = AFDAO5::afd_deriv_o5(&Ax_along_y[c], dx);
 
     B_out[0] = background.Bx + dAz_dy - dAy_dz;
     B_out[1] = background.By + dAx_dz - dAz_dx;

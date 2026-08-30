@@ -95,9 +95,21 @@ pot_at_point(const Array4<const Real> &state, int ix, int iy, int iz)
 //! face-metric widening: Avec/Psi +-6, conserved state +-4, cell-centred
 //! metric +-3, primitives +-3.  These are the numbers the ghost-width check
 //! below enforces; they are not free parameters.
-constexpr int afd_reach_potential = 6;
+//! Along the swept direction the AFD sweep reads Avec/Psi at
+//! slot(+-2) + d_iA stencil(+-2) + curl offset, the last of which is
+//! SotonAFDJacobian::curl_stencil_{lo,hi}_offset.  It was 6 while the curl
+//! used weno_deriv_o5's +-2 stencil.
+constexpr int afd_reach_potential =
+    2 + 2 + (-SotonAFDJacobian::curl_stencil_lo_offset);
 constexpr int afd_reach_conserved = 4;
 constexpr int afd_reach_primitive = 3;
+
+//! Stencil reach of ComputeBFromA::curl along each differentiated direction.
+//! Set by AFDAO5::afd_deriv_o5, which reads q[-5..+4]; it was +-2 while that
+//! curl used the design-order-4 weno_deriv_o5.  The curl pass runs over
+//! growntilebox(afd_reach_primitive), so the state ghost requirement it
+//! imposes is afd_reach_primitive + afd_reach_curl.
+constexpr int afd_reach_curl = AFDAO5::afd_deriv_reach_lo;
 
 //! Running totals of the AFD correction drops (LU rejected, non-finite G).
 //! Reported by GRMHD_ComputeRHS whenever they move, and readable by a driver
@@ -162,7 +174,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         const int ng_metric = metric_mf.nGrow();
         const int ng_state_needed =
             std::max({afd_reach_potential, afd_reach_conserved,
-                      afd_reach_primitive + 2});
+                      afd_reach_primitive + afd_reach_curl});
         if (ng_state < ng_state_needed ||
             ng_prim < afd_reach_primitive || ng_metric < afd_reach_primitive)
         {
@@ -174,7 +186,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                 " for Avec/Psi in the sweep, +-" +
                 std::to_string(afd_reach_conserved) +
                 " for the conserved state, and " +
-                std::to_string(afd_reach_primitive + 2) +
+                std::to_string(afd_reach_primitive + afd_reach_curl) +
                 " for the curl(A) pass filling the primitive halo; "
                 "and at least " +
                 std::to_string(afd_reach_primitive) +
@@ -226,20 +238,22 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                            const int dk = (dir == 2) ? off : 0;
                            return state(ix + di, iy + dj, iz + dk, comp);
                        };
-                       Real Az_along_y[5];
-                       Real Ay_along_z[5];
-                       Real Ax_along_z[5];
-                       Real Az_along_x[5];
-                       Real Ay_along_x[5];
-                       Real Ax_along_y[5];
-                       for (int o = -2; o <= 2; ++o)
+                       constexpr int nS = ComputeBFromA::stencil_size;
+                       constexpr int cS = ComputeBFromA::stencil_centre;
+                       Real Az_along_y[nS];
+                       Real Ay_along_z[nS];
+                       Real Ax_along_z[nS];
+                       Real Az_along_x[nS];
+                       Real Ay_along_x[nS];
+                       Real Ax_along_y[nS];
+                       for (int o = -cS; o < nS - cS; ++o)
                        {
-                           Az_along_y[o + 2] = Acomp(c_Avecz, 1, o);
-                           Ay_along_z[o + 2] = Acomp(c_Avecy, 2, o);
-                           Ax_along_z[o + 2] = Acomp(c_Avecx, 2, o);
-                           Az_along_x[o + 2] = Acomp(c_Avecz, 0, o);
-                           Ay_along_x[o + 2] = Acomp(c_Avecy, 0, o);
-                           Ax_along_y[o + 2] = Acomp(c_Avecx, 1, o);
+                           Az_along_y[o + cS] = Acomp(c_Avecz, 1, o);
+                           Ay_along_z[o + cS] = Acomp(c_Avecy, 2, o);
+                           Ax_along_z[o + cS] = Acomp(c_Avecx, 2, o);
+                           Az_along_x[o + cS] = Acomp(c_Avecz, 0, o);
+                           Ay_along_x[o + cS] = Acomp(c_Avecy, 0, o);
+                           Ax_along_y[o + cS] = Acomp(c_Avecx, 1, o);
                        }
                        Real B_out[3];
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
@@ -484,8 +498,11 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                 const int c_Avec[3] = {c_Avecx, c_Avecy, c_Avecz};
                 for (int m = 0; m < 3; ++m)
                 {
-                    Real G_A_stencil[5];
-                    for (int o = -2; o <= 2; ++o)
+                    Real G_A_stencil[VectorPotentialRHS::stencil_size];
+                    for (int o = -VectorPotentialRHS::stencil_centre;
+                         o < VectorPotentialRHS::stencil_size -
+                                 VectorPotentialRHS::stencil_centre;
+                         ++o)
                     {
                         const int di = (m == 0) ? o : 0;
                         const int dj = (m == 1) ? o : 0;
@@ -497,7 +514,8 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                             state(ix + di, iy + dj, iz + dk, c_Avecy),
                             state(ix + di, iy + dj, iz + dk, c_Avecz)};
                         const Real beta_o[3] = {g_o.betax, g_o.betay, g_o.betaz};
-                        G_A_stencil[o + 2] = VectorPotentialRHS::G_A(
+                        G_A_stencil[o + VectorPotentialRHS::stencil_centre] =
+                            VectorPotentialRHS::G_A(
                             g_o.alpha, sqrt_det_gamma(g_o),
                             state(ix + di, iy + dj, iz + dk, c_Psi), beta_o,
                             Avec_o);
@@ -506,10 +524,13 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                         VectorPotentialRHS::dAm_dt(E[m], G_A_stencil, dx);
                 }
 
-                Real F_Psi_stencils[3][5];
+                Real F_Psi_stencils[3][VectorPotentialRHS::stencil_size];
                 for (int j = 0; j < 3; ++j)
                 {
-                    for (int o = -2; o <= 2; ++o)
+                    for (int o = -VectorPotentialRHS::stencil_centre;
+                         o < VectorPotentialRHS::stencil_size -
+                                 VectorPotentialRHS::stencil_centre;
+                         ++o)
                     {
                         const int di = (j == 0) ? o : 0;
                         const int dj = (j == 1) ? o : 0;
@@ -520,7 +541,8 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                             state(ix + di, iy + dj, iz + dk, c_Avec[j]);
                         const Real beta_j =
                             (j == 0) ? g_o.betax : (j == 1) ? g_o.betay : g_o.betaz;
-                        F_Psi_stencils[j][o + 2] = VectorPotentialRHS::F_Psi_component(
+                        F_Psi_stencils[j][o + VectorPotentialRHS::stencil_centre] =
+                            VectorPotentialRHS::F_Psi_component(
                             g_o.alpha, sqrt_det_gamma(g_o),
                             state(ix + di, iy + dj, iz + dk, c_Psi), beta_j,
                             Avec_j);

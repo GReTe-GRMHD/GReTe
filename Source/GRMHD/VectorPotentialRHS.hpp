@@ -19,12 +19,9 @@
 //!   d_t A_m = -E_m - d_m( alpha*Psi/sqrt(gamma) - beta^j A_j )
 //!   d_t Psi = -d_j( alpha*sqrt(gamma)*A^j - beta^j*Psi ) - xi*alpha*Psi
 //!
-//! Per planning/grete_grmhd_extension_plan.md sec. 5: no Riemann solver
-//! and no AFD correction series are used here (unlike GRMHDFluxes.hpp);
-//! these are smooth transport/gauge-fixing equations, not conservation
-//! laws with genuine jump physics, so AFD is used purely as a high-order
-//! *derivative* operator (weno_deriv_o5), evaluated directly on the
-//! already-pointwise bracketed terms G_A/F_Psi.
+//! No Riemann solver is used here: the terms G_A and F_Psi are
+//! differentiated pointwise with afd_deriv_o5
+//! (planning/grete_grmhd_extension_plan.md sec. 5).
 namespace VectorPotentialRHS
 {
 
@@ -76,27 +73,35 @@ F_Psi_component(amrex::Real alpha, amrex::Real sqrt_gamma, amrex::Real Psi,
     return alpha * sqrt_gamma * Avec_j - beta_j * Psi;
 }
 
+//! Points each stencil must carry (the reach of AFDAO5::afd_deriv_o5), and the
+//! index of its centre.
+inline constexpr int stencil_size =
+    AFDAO5::afd_deriv_reach_lo + AFDAO5::afd_deriv_reach_hi + 1;
+inline constexpr int stencil_centre = AFDAO5::afd_deriv_reach_lo;
+
 //! d_t A_m at the current cell. `G_A_stencil` must hold G_A evaluated at
-//! offsets -2..+2 along direction m (the same component this RHS is
-//! for); `E_m` is this cell's electric-field component along m.
+//! offsets -afd_deriv_reach_lo..+afd_deriv_reach_hi along direction m (the
+//! same component this RHS is for), centred at `stencil_centre`; `E_m` is
+//! this cell's electric-field component along m.
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-dAm_dt(amrex::Real E_m, const amrex::Real G_A_stencil[5], amrex::Real dx)
+dAm_dt(amrex::Real E_m, const amrex::Real G_A_stencil[stencil_size],
+      amrex::Real dx)
 {
-    return -E_m - AFDAO5::weno_deriv_o5(&G_A_stencil[2], dx);
+    return -E_m - AFDAO5::afd_deriv_o5(&G_A_stencil[stencil_centre], dx);
 }
 
 //! d_t Psi at the current cell: -sum_j d_j F_Psi^j - xi*alpha*Psi.
-//! `F_Psi_stencils[j]` must hold F_Psi^j evaluated at offsets -2..+2
-//! along direction j, for j = 0,1,2 (dimension-by-dimension sum, same
-//! rule as GRMHDFluxes.hpp).
+//! `F_Psi_stencils[j]` must hold F_Psi^j over the same offset range as
+//! dAm_dt's stencil, along direction j, for j = 0,1,2
+//! (dimension-by-dimension sum, same rule as GRMHDFluxes.hpp).
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-dPsi_dt(const amrex::Real F_Psi_stencils[3][5], amrex::Real dx,
+dPsi_dt(const amrex::Real F_Psi_stencils[3][stencil_size], amrex::Real dx,
        amrex::Real xi, amrex::Real alpha, amrex::Real Psi)
 {
     amrex::Real div = 0.0;
     for (int j = 0; j < 3; ++j)
     {
-        div += AFDAO5::weno_deriv_o5(&F_Psi_stencils[j][2], dx);
+        div += AFDAO5::afd_deriv_o5(&F_Psi_stencils[j][stencil_centre], dx);
     }
     return -div - xi * alpha * Psi;
 }

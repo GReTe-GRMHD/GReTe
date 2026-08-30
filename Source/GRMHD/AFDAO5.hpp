@@ -229,6 +229,63 @@ weno_deriv_o5(const amrex::Real *q, amrex::Real dx)
     return dq0;
 }
 
+//! High-order pointwise first derivative via the AFD flux-difference form,
+//! for callers that use AFD purely as a derivative operator (no Riemann
+//! solver): ComputeBFromA.hpp and VectorPotentialRHS.hpp.
+//!
+//!   df/dx|_i = (f_{i+1/2} - f_{i-1/2}) / dx
+//!              + c0 * dx^2 * (d2_{i+1/2} - d2_{i-1/2}) / dx
+//!              + c1 * dx^4 * (d4_{i+1/2} - d4_{i-1/2}) / dx
+//!
+//! with the face values from weno_recon_o5 and the correction derivatives
+//! from weno_bz_o5 applied to the centre-derivative array, so that
+//! ddf[0]/ddf[1] are the 2nd/4th derivatives of f at the edge.
+//!
+//! This is 5th-order accurate. weno_deriv_o5 is only 4th order, because a
+//! 5-point centred stencil has no 5th-order first derivative
+//! (Tests/GRMHD/test_afd_deriv_order.cpp measures both).
+//!
+//! `q` points at the cell centre; the stencil reads q[-5..+4].
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+afd_deriv_o5(const amrex::Real *q, amrex::Real dx)
+{
+    // Centre derivatives at cell offsets -3..+2, indexed d0[offset + 3];
+    // the two weno_bz_o5 calls below read d0[-2..+2] and d0[-3..+1].
+    amrex::Real d0[6];
+    amrex::Real face_hi = 0.0; // value at the edge right of offset  0
+    amrex::Real face_lo = 0.0; // value at the edge right of offset -1
+    for (int m = -3; m <= 2; ++m)
+    {
+        amrex::Real qL = 0.0;
+        amrex::Real qR = 0.0;
+        amrex::Real dq0 = 0.0;
+        weno_recon_o5(q + m, dx, &qL, &qR, &dq0);
+        d0[m + 3] = dq0;
+        if (m == 0)
+        {
+            face_hi = qR;
+        }
+        else if (m == -1)
+        {
+            face_lo = qR;
+        }
+    }
+
+    amrex::Real ddf_hi[2];
+    amrex::Real ddf_lo[2];
+    weno_bz_o5(&d0[3], dx, ddf_hi); // edge at +1/2
+    weno_bz_o5(&d0[2], dx, ddf_lo); // edge at -1/2
+
+    return (face_hi - face_lo) / dx +
+           correction_c0 * dx * (ddf_hi[0] - ddf_lo[0]) +
+           correction_c1 * dx * dx * dx * (ddf_hi[1] - ddf_lo[1]);
+}
+
+//! Stencil half-widths of afd_deriv_o5, for callers sizing their gathers
+//! and ghost-cell requirements.
+inline constexpr int afd_deriv_reach_lo = 5; //!< reads down to q[-5]
+inline constexpr int afd_deriv_reach_hi = 4; //!< reads up to   q[+4]
+
 } // namespace AFDAO5
 
 #endif /* AFDAO5_HPP_ */
