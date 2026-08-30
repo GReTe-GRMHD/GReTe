@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 #ifndef SOTONHLLE_HPP_
 #define SOTONHLLE_HPP_
 
@@ -68,13 +74,9 @@ struct StateAndFlux
 };
 
 //! \param gamma   adiabatic index, used only when `cs2_in` is negative
-//! \param cs2_in  the EOS sound speed squared at this state.  Negative
-//!                means "derive it from the ideal-gas relation
-//!                cs^2 = gamma p / (rho h)".  Soton_HLLE2.cc takes this
-//!                from the caller (cs_l/cs_r) rather than assuming a
-//!                gamma law; this parameter is that interface.  Wiring
-//!                RePrimAnd's EOS through to it is still open; see
-//!                Source/GRMHD/README.md.
+//! \param cs2_in  sound speed squared at this state; if negative, the
+//!                ideal-gas value gamma p / (rho h) is used. The sweeps do not
+//!                pass the EOS sound speed yet (Source/GRMHD/README.md).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE StateAndFlux
 state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
                Real cs2_in = -1.0)
@@ -139,15 +141,12 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
     out.F[4] = tau * vhat + sqrtg * alpha * pstar * v[dir] -
                sqrtg * alpha * alpha * b0 * Bdir_over_W;
 
-    //! Soton_HLLE2.cc's wave-speed routines floor h at 1.0
-    //! (`const double h = std::max(1.0 + eps + press/rho, 1.0);`); the
-    //! flux/conserved-variable routine above does not. Ported here for the
-    //! wave-speed quantities (cs2 gamma-law fallback, va2) only; only
-    //! bites for unphysical states with 1 + eps + p/rho < 1.
+    //! h_ws only keeps the denominator of the ideal-gas sound speed positive;
+    //! va2 uses the unfloored h, as in Soton_HLLE2.cc.
     const Real h_ws = h > 1.0 ? h : 1.0;
     const Real cs2 =
         clamp01(cs2_in >= 0.0 ? cs2_in : gamma * press / (rho * h_ws));
-    const Real va2 = b2 / (rho * h_ws + b2);
+    const Real va2 = b2 / (rho * h + b2);
     const Real u2 = clamp01(va2 + cs2 * (1.0 - va2));
     Real guu[3]; inverse_diagonal(g, det, guu);
     const Real denom = 1.0 - v2 * u2;
