@@ -1,0 +1,249 @@
+// Standalone correctness test for Source/GRMHD/SotonHLLE.hpp; compiles
+// with plain g++ against the minimal checked-in AMReX stand-ins in
+// Tests/GRMHD/stub_amrex/ (no built AMReX or RePrimAnd required).
+//
+// The reference values are re-derived here from planning/spritz_equations.md
+// ("Conserved variables" section) and from the Cactus thorn this header was
+// ported from (SotonGRMHD/src/Soton_HLLE2.cc, grmhd_physical_flux_dir /
+// grmhd_state_wave_speeds), not from SotonHLLE.hpp itself; the point is to
+// catch the header disagreeing with its own source material.
+//
+// Build and run:  Tests/GRMHD/run_soton_hlle_test.sh
+
+// The real GRMHDExternal.hpp pulls in CCZ4Geometry.hpp/Tensor.hpp, far
+// beyond what Tests/GRMHD/stub_amrex/ stands in for.  Define the plain-data
+// structs here, matching Source/GRMHD/GRMHDExternal.hpp:31-60 exactly; its
+// own include guard then makes any #include of it a no-op.  Same shim as
+// Tests/GRMHD/test_afd_conservation.cpp.
+#include <AMReX_REAL.H>
+
+#ifndef GRMHDEXTERNAL_HPP_
+#define GRMHDEXTERNAL_HPP_
+struct GRMHDPrimState
+{
+    amrex::Real rho, press, eps;
+    amrex::Real velx, vely, velz;
+    amrex::Real Bx, By, Bz;
+};
+struct GRMHDConsState
+{
+    amrex::Real dens;
+    amrex::Real sconx, scony, sconz;
+    amrex::Real tau;
+};
+using GRMHDConsFlux = GRMHDConsState;
+struct GRMetricState
+{
+    amrex::Real alpha;
+    amrex::Real betax, betay, betaz;
+    amrex::Real gxx, gxy, gxz, gyy, gyz, gzz;
+};
+#endif
+
+#ifndef AMREX_GPU_HOST_DEVICE
+#define AMREX_GPU_HOST_DEVICE
+#endif
+#ifndef AMREX_FORCE_INLINE
+#define AMREX_FORCE_INLINE
+#endif
+
+#include "SotonHLLE.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+
+using amrex::Real;
+
+// ---------------------------------------------------------------------
+// Test fixtures
+// ---------------------------------------------------------------------
+
+// Flat space: alpha = 1, beta = 0, gamma_ij = delta_ij, det = 1.
+static GRMetricState flat_metric()
+{
+    return GRMetricState{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0};
+}
+
+// A deliberately generic curved metric: non-unit lapse, non-zero shift,
+// non-zero off-diagonal 3-metric, det(gamma) != 1.  Chosen so that every
+// term in the flux and in the wave speeds is exercised; positive-definite
+// (diagonally dominant) so sqrt(det) is real.
+static GRMetricState curved_metric()
+{
+    return GRMetricState{0.83,  0.11, -0.07, 0.04,
+                         1.21,  0.13,  0.05, 1.34, -0.09, 1.17};
+}
+
+// A state with B^i v_i != 0; this is what makes the spurious -Bv*Bv term
+// in tau observable.  B is not parallel or orthogonal to v.
+static GRMHDPrimState oblique_state()
+{
+    return GRMHDPrimState{/*rho=*/1.7,  /*press=*/0.62, /*eps=*/1.4,
+                          /*velx=*/0.23, /*vely=*/-0.17, /*velz=*/0.31,
+                          /*Bx=*/0.51,  /*By=*/0.29,   /*Bz=*/-0.44};
+}
+
+// ---------------------------------------------------------------------
+// Independent reference implementation (Spritz / Soton_HLLE2.cc)
+// ---------------------------------------------------------------------
+
+static Real ref_lower_dot(Real ax, Real ay, Real az, Real bx, Real by, Real bz,
+                          const GRMetricState &g)
+{
+    return ax * (g.gxx * bx + g.gxy * by + g.gxz * bz) +
+           ay * (g.gxy * bx + g.gyy * by + g.gyz * bz) +
+           az * (g.gxz * bx + g.gyz * by + g.gzz * bz);
+}
+
+static Real ref_det(const GRMetricState &g)
+{
+    return g.gxx * (g.gyy * g.gzz - g.gyz * g.gyz) -
+           g.gxy * (g.gxy * g.gzz - g.gyz * g.gxz) +
+           g.gxz * (g.gxy * g.gyz - g.gyy * g.gxz);
+}
+
+//! tau from planning/spritz_equations.md, written in the *unsimplified*
+//! form  (rho h + b^2) W^2 - (p_gas + p_mag) - alpha^2 (b^0)^2 - D,
+//! densitized by sqrt(det gamma) to match RePrimAnd's cons_vars_mhd
+//! convention (see the plan's Global Constraints).  Not
+//! algebraically pre-simplified, so that it is an independent check on the
+//! simplified expression the header uses.
+static Real reference_tau(const GRMHDPrimState &p, const GRMetricState &g)
+{
+    const Real v2 = ref_lower_dot(p.velx, p.vely, p.velz,
+                                  p.velx, p.vely, p.velz, g);
+    const Real W = 1.0 / std::sqrt(1.0 - v2);
+    const Real h = 1.0 + p.eps + p.press / p.rho;
+    const Real B2 = ref_lower_dot(p.Bx, p.By, p.Bz, p.Bx, p.By, p.Bz, g);
+    const Real Bv = ref_lower_dot(p.Bx, p.By, p.Bz,
+                                  p.velx, p.vely, p.velz, g);
+    const Real b2 = B2 / (W * W) + Bv * Bv;
+    const Real b0 = W * Bv / g.alpha;              // b^0
+    const Real p_mag = 0.5 * b2;
+    const Real sqrtg = std::sqrt(ref_det(g));
+    const Real D = sqrtg * p.rho * W;
+    return sqrtg * ((p.rho * h + b2) * W * W - (p.press + p_mag) -
+                    g.alpha * g.alpha * b0 * b0) -
+           D;
+}
+
+//! The full 5-vector (D, S_x, S_y, S_z, tau), same conventions.
+static void reference_conserved(const GRMHDPrimState &p,
+                                const GRMetricState &g, Real U_out[5])
+{
+    const Real v2 = ref_lower_dot(p.velx, p.vely, p.velz,
+                                  p.velx, p.vely, p.velz, g);
+    const Real W = 1.0 / std::sqrt(1.0 - v2);
+    const Real h = 1.0 + p.eps + p.press / p.rho;
+    const Real B2 = ref_lower_dot(p.Bx, p.By, p.Bz, p.Bx, p.By, p.Bz, g);
+    const Real Bv = ref_lower_dot(p.Bx, p.By, p.Bz,
+                                  p.velx, p.vely, p.velz, g);
+    const Real sqrtg = std::sqrt(ref_det(g));
+
+    const Real vlow[3] = {
+        g.gxx * p.velx + g.gxy * p.vely + g.gxz * p.velz,
+        g.gxy * p.velx + g.gyy * p.vely + g.gyz * p.velz,
+        g.gxz * p.velx + g.gyz * p.vely + g.gzz * p.velz};
+    const Real Blow[3] = {
+        g.gxx * p.Bx + g.gxy * p.By + g.gxz * p.Bz,
+        g.gxy * p.Bx + g.gyy * p.By + g.gyz * p.Bz,
+        g.gxz * p.Bx + g.gyz * p.By + g.gzz * p.Bz};
+
+    const Real Q = p.rho * h * W * W + B2;
+    U_out[0] = sqrtg * p.rho * W;
+    for (int m = 0; m < 3; ++m)
+        U_out[m + 1] = sqrtg * (Q * vlow[m] - Bv * Blow[m]);
+    U_out[4] = reference_tau(p, g);
+}
+
+static void check_close(Real got, Real want, Real tol, const char *what)
+{
+    const Real scale = std::fabs(want) > 1.0 ? std::fabs(want) : 1.0;
+    const Real err = std::fabs(got - want) / scale;
+    if (!(err <= tol))
+    {
+        std::fprintf(stderr,
+                     "FAIL %s: got %.17g, want %.17g, rel err %.3g > %.3g\n",
+                     what, got, want, err, tol);
+        std::abort();
+    }
+}
+
+// ---------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------
+
+//! tau from state_and_flux must equal the Spritz definition, in flat AND
+//! curved space, for a state with B^i v_i != 0.  This is the test that the
+//! spurious "- Bv*Bv" term fails.
+static void test_tau_matches_spritz()
+{
+    const GRMHDPrimState p = oblique_state();
+    for (const GRMetricState g : {flat_metric(), curved_metric()})
+    {
+        const auto sf = SotonHLLE::state_and_flux(p, g, 0, 5.0 / 3.0);
+        check_close(sf.U[4], reference_tau(p, g), 1.0e-13, "tau");
+    }
+}
+
+//! All five conserved components, all three sweep directions, curved metric.
+static void test_conserved_vector_matches_reference()
+{
+    const GRMHDPrimState p = oblique_state();
+    const GRMetricState g = curved_metric();
+    Real want[5];
+    reference_conserved(p, g, want);
+    static const char *names[5] = {"D", "S_x", "S_y", "S_z", "tau"};
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        const auto sf = SotonHLLE::state_and_flux(p, g, dir, 5.0 / 3.0);
+        for (int n = 0; n < 5; ++n)
+            check_close(sf.U[n], want[n], 1.0e-13, names[n]);
+    }
+}
+
+//! With identical left and right states, HLLE must return the physical
+//! flux of that state exactly, for every component and every direction,
+//! the dissipation term sL*sR*(U_R - U_L) vanishes identically.  A wrong
+//! U would still cancel here, so this is a flux check, not a tau check;
+//! it guards against the tau fix perturbing F[4].
+static void test_equal_states_give_physical_flux()
+{
+    const GRMHDPrimState p = oblique_state();
+    const GRMetricState g = curved_metric();
+    static const char *names[5] = {"F_D", "F_Sx", "F_Sy", "F_Sz", "F_tau"};
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        const auto sf = SotonHLLE::state_and_flux(p, g, dir, 5.0 / 3.0);
+        GRMHDConsFlux flux{};
+        GRMHD_HLLE(p, p, g, dir, 5.0 / 3.0, flux);
+        const auto *got = reinterpret_cast<const Real *>(&flux);
+        for (int n = 0; n < 5; ++n)
+            check_close(got[n], sf.F[n], 1.0e-13, names[n]);
+    }
+}
+
+//! Every output stays finite for the fixtures above (the old test's only
+//! real assertion; kept).
+static void test_outputs_finite()
+{
+    const GRMHDPrimState p = oblique_state();
+    const GRMetricState g = curved_metric();
+    GRMHDConsFlux flux{};
+    GRMHD_HLLE(p, p, g, 1, 4.0 / 3.0, flux);
+    const auto *values = reinterpret_cast<const Real *>(&flux);
+    for (int n = 0; n < 5; ++n)
+        assert(std::isfinite(values[n]));
+}
+
+int main()
+{
+    test_tau_matches_spritz();
+    test_conserved_vector_matches_reference();
+    test_equal_states_give_physical_flux();
+    test_outputs_finite();
+    std::printf("test_soton_hlle: all checks passed\n");
+    return 0;
+}
