@@ -66,7 +66,7 @@ AMREX_GPU_HOST_DEVICE void
 GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
            const GRMetricState &metric, int direction,
            amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
-           amrex::Real cs2_L = -1.0, amrex::Real cs2_R = -1.0);
+           amrex::Real cs2_L, amrex::Real cs2_R);
 
 //! Flux Jacobian dF^direction/dQ for the 5x5 (dens,sconx,scony,sconz,tau)
 //! subsystem, evaluated at a cell centre. B^i enters as a fixed parameter

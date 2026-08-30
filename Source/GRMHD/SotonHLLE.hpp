@@ -152,7 +152,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
            const GRMetricState &metric, int direction,
            amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
-           amrex::Real cs2_L, amrex::Real cs2_R)
+           amrex::Real cs2_L = -1.0, amrex::Real cs2_R = -1.0)
 {
     GRMHDPrimState left = prim_L;
     GRMHDPrimState right = prim_R;
