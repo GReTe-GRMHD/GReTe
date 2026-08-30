@@ -331,6 +331,71 @@ static void test_wave_speeds_sane_with_field()
     }
 }
 
+//! Degenerate inputs must degrade gracefully (finite outputs), the way
+//! Soton_HLLE2.cc's floors and denominator fallback do, not divide by
+//! zero.  In an optimised build AMREX_ASSERT is compiled out, so asserts
+//! alone are not guards.  Every case here is a state the atmosphere /
+//! low-density regions of a real run actually produce.
+static void test_degenerate_states_stay_finite()
+{
+    const GRMetricState g = curved_metric();
+    const Real gamma = 5.0 / 3.0;
+
+    GRMHDPrimState cases[4] = {oblique_state(), oblique_state(),
+                               oblique_state(), oblique_state()};
+    cases[0].rho = 0.0;                  // vacuum: h = 1 + eps + p/rho
+    cases[1].press = 0.0;                // cold: cs2 = 0
+    cases[2].rho = 0.0;
+    cases[2].press = 0.0;                // both
+    cases[3].velx = 0.0;                 // v -> 0 with a strong field,
+    cases[3].vely = 0.0;                 // driving 1 - v^2 u^2 -> 1 but
+    cases[3].velz = 0.0;                 // Bv -> 0
+    cases[3].Bx = 1.0e3;
+
+    GRMetricState small_alpha = g;
+    small_alpha.alpha = 1.0e-16;         // deep inside a horizon
+
+    for (int c = 0; c < 4; ++c)
+    {
+        for (const GRMetricState &gg : {g, small_alpha})
+        {
+            for (int dir = 0; dir < 3; ++dir)
+            {
+                const auto sf =
+                    SotonHLLE::state_and_flux(cases[c], gg, dir, gamma);
+                for (int n = 0; n < 5; ++n)
+                {
+                    assert(std::isfinite(sf.U[n]));
+                    assert(std::isfinite(sf.F[n]));
+                }
+                assert(std::isfinite(sf.lambda_minus));
+                assert(std::isfinite(sf.lambda_plus));
+                assert(sf.lambda_minus <= sf.lambda_plus);
+
+                GRMHDConsFlux flux{};
+                GRMHD_HLLE(cases[c], cases[c], gg, dir, gamma, flux);
+                const auto *out = reinterpret_cast<const Real *>(&flux);
+                for (int n = 0; n < 5; ++n)
+                    assert(std::isfinite(out[n]));
+            }
+        }
+    }
+}
+
+//! The floors must not perturb a healthy state: with rho and press well
+//! above the floors, results are bit-for-bit those of the
+//! unfloored formulas.
+static void test_floors_do_not_perturb_healthy_states()
+{
+    const GRMHDPrimState p = oblique_state();
+    const GRMetricState g = curved_metric();
+    Real want[5];
+    reference_conserved(p, g, want);
+    const auto sf = SotonHLLE::state_and_flux(p, g, 0, 5.0 / 3.0);
+    for (int n = 0; n < 5; ++n)
+        check_close(sf.U[n], want[n], 1.0e-13, "U (floors inactive)");
+}
+
 int main()
 {
     test_tau_matches_spritz();
@@ -339,6 +404,8 @@ int main()
     test_outputs_finite();
     test_wave_speeds_reduce_to_banyuls();
     test_wave_speeds_sane_with_field();
+    test_degenerate_states_stay_finite();
+    test_floors_do_not_perturb_healthy_states();
     std::printf("test_soton_hlle: all checks passed\n");
     return 0;
 }
