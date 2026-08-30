@@ -1,0 +1,28 @@
+# Build artefacts
+tmp_build_dir/
+*.ex
+*.o
+*.d
+*.so
+*.a
+
+# Run output (simulation results live outside the repo)
+plots/
+plt[0-9]*/
+checkpoints/
+chk[0-9]*/
+Backtrace.*
+parameters_and_version.txt
+
+# Convergence-study output (regenerate with
+# Examples/AlfvenWave/alfven_convergence.py)
+conv[0-9]*/
+slice*.txt
+*.png
+
+# Logs
+*.log
+
+# Python
+__pycache__/
+*.pyc

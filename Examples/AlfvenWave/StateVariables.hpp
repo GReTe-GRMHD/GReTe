@@ -9,6 +9,7 @@
 #define STATEVARIABLES_HPP
 
 #include "ArrayTools.hpp"
+#include "BCParity.hpp"
 #include "CCZ4StateVariables.hpp"
 
 //! The evolved GRMHD variables, appended after the CCZ4 variables: the
@@ -40,6 +41,20 @@ static const amrex::Vector<std::string> additional_names = {
 
 static const amrex::Vector<std::string> names =
     ArrayTools::concatenate(CCZ4StateVariables::names, additional_names);
+
+static constexpr int NUM_MATTER_VARS = NUM_VARS - NUM_CCZ4_VARS;
+static const std::array<BCParity, NUM_MATTER_VARS> additional_parities = {
+    BCParity::even,  BCParity::odd_x, BCParity::odd_y,
+    BCParity::odd_z, BCParity::even,  BCParity::odd_x,
+    BCParity::odd_y, BCParity::odd_z, BCParity::even};
+static const std::array<BCParity, NUM_VARS> parities = ArrayTools::concatenate(
+    CCZ4StateVariables::parities, additional_parities);
+
+static const std::array<amrex::Real, NUM_MATTER_VARS>
+    additional_asymptotic_values{};
+static const std::array<amrex::Real, NUM_VARS> asymptotic_values =
+    ArrayTools::concatenate(CCZ4StateVariables::asymptotic_values,
+                            additional_asymptotic_values);
 } // namespace StateVariables
 
 #endif /* STATEVARIABLES_HPP */

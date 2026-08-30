@@ -13,9 +13,9 @@ implementation of the design in
 [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_plan.md),
 written directly from that plan and cross-checked against GRTeclyn's and
 RePrimAnd's actual source for API conventions, but never compiled (no
-GRTeclyn+AMReX+RePrimAnd build was available while writing it). Three
-physics pieces are deliberately left as stubs that `amrex::Abort()` if
-called -- see below. Read
+GRTeclyn+AMReX+RePrimAnd build was available while writing it). The Soton
+HLLE solver has now been supplied; the flux Jacobian and stress-energy
+projections remain stubs that `amrex::Abort()` if called. Read
 [`Source/GRMHD/README.md`](Source/GRMHD/README.md) and
 [`Examples/AlfvenWave/README.md`](Examples/AlfvenWave/README.md) for the
 full, honest list of what's implemented, approximated, or missing before
@@ -45,9 +45,9 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
   not AsterX's or Spritz's alternative conventions.
 - **Reconstruction** is AFD-WENO's AO(5,3) scheme (see
   [`planning/afd_weno_vs_finite_volume.md`](planning/afd_weno_vs_finite_volume.md)),
-  combined with an **HLLE Riemann solver** and a **flux Jacobian** --
-  both supplied as external stubs (`Source/GRMHD/GRMHDExternal.hpp`),
-  per the brief.
+  combined with the Soton **HLLE Riemann solver** and a **flux Jacobian**.
+  HLLE is implemented in `Source/GRMHD/SotonHLLE.hpp`; the Jacobian remains
+  an external stub.
 - **Dimension-by-dimension** sweeps (three independent 1-D passes summed
   into one RHS, not time-operator splitting).
 - **Boundary conditions** use GRTeclyn's own `BoundaryConditions`/state-
@@ -67,15 +67,14 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
 - **The magnetic field** is recovered from `curl(Avec)`, differenced
   using the same AFD kernel rather than a plain central difference.
 
-## Three pieces you need to supply
+## Remaining pieces you need to supply
 
-Declared in `Source/GRMHD/GRMHDExternal.hpp`, stubbed (all
-`amrex::Abort()`) in `Source/GRMHD/GRMHDExternal.cpp`:
+Declared in `Source/GRMHD/GRMHDExternal.hpp` and stubbed with
+`amrex::Abort()` in `Source/GRMHD/GRMHDExternal.cpp`:
 
-1. `GRMHD_HLLE` -- the HLLE Riemann solver.
-2. `GRMHD_FluxJacobian` -- the GRMHD flux Jacobian for the 5-variable
+1. `GRMHD_FluxJacobian` -- the GRMHD flux Jacobian for the 5-variable
    (`dens,scon,tau`) fluid subsystem.
-3. `GRMHD_ComputeEMTensor` / `GRMHD_ComputeStressTensor4D` -- the
+2. `GRMHD_ComputeEMTensor` / `GRMHD_ComputeStressTensor4D` -- the
    ideal-MHD stress-energy tensor, in the two projections
    (`CCZ4RHSWithMatter`'s ADM-projected form, and the raw 4-D form the
    geometric source terms need) this project's design happens to use.

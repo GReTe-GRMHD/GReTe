@@ -48,7 +48,7 @@ class GRMHD
     [[nodiscard]]
     AMREX_GPU_DEVICE emtensor_t
     compute_emtensor(const Vars &vars, const D1Vars &d1,
-                     const Tensor<2, amrex::Real> &h_UU,
+                     const Tensor::Rank2 &h_UU,
                      const Tensor<3, amrex::Real> &chris_ULL) const;
 
     //! Deliberate no-op; see class comment above.

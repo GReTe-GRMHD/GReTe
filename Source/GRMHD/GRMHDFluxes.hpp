@@ -40,7 +40,8 @@ namespace GRMHDSweepDirection
 template <class PrimAccessor, class MetricAccessor>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 add_flux_divergence(int direction, amrex::Real dx, PrimAccessor prim_at,
-                    MetricAccessor metric_at, amrex::Real rhs_out[5])
+                    MetricAccessor metric_at, amrex::Real adiabatic_gamma,
+                    amrex::Real rhs_out[5])
 {
     // --- Step 1: reconstruct each primitive component to both edges of
     // this cell, plus its pointwise derivative at the centre. ---
@@ -141,8 +142,10 @@ add_flux_divergence(int direction, amrex::Real dx, PrimAccessor prim_at,
 
     GRMHDConsFlux Fstar_lo{};
     GRMHDConsFlux Fstar_hi{};
-    GRMHD_HLLE(primL_lo, primR_lo, g_lo, direction, Fstar_lo);
-    GRMHD_HLLE(primL_hi, primR_hi, g_hi, direction, Fstar_hi);
+    GRMHD_HLLE(primL_lo, primR_lo, g_lo, direction, adiabatic_gamma,
+               Fstar_lo);
+    GRMHD_HLLE(primL_hi, primR_hi, g_hi, direction, adiabatic_gamma,
+               Fstar_hi);
 
     // --- Step 4: correction series, using the (externally-supplied)
     // flux Jacobian A(Q) at cell centres and this cell's dq0 from step 1.
