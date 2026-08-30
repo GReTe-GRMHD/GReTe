@@ -181,7 +181,7 @@ static void check_close(Real got, Real want, Real tol, const char *what)
 static void test_tau_matches_spritz()
 {
     const GRMHDPrimState p = oblique_state();
-    for (const GRMetricState g : {flat_metric(), curved_metric()})
+    for (const GRMetricState &g : {flat_metric(), curved_metric()})
     {
         const auto sf = SotonHLLE::state_and_flux(p, g, 0, 5.0 / 3.0);
         check_close(sf.U[4], reference_tau(p, g), 1.0e-13, "tau");
@@ -238,12 +238,107 @@ static void test_outputs_finite()
         assert(std::isfinite(values[n]));
 }
 
+//! The thorn's pure-GRHD branch (Soton_HLLE2.cc, grhd_banyuls_wave_speeds),
+//! re-derived here from Banyuls et al.:
+//!   lambda_+- = alpha/(1 - v^2 cs^2) * ( v^d (1-cs^2)
+//!                 +- cs sqrt( (1-v^2)(gamma^dd (1-v^2 cs^2)
+//!                                      - (v^d)^2 (1-cs^2)) ) ) - beta^d
+static void ref_banyuls_speeds(const GRMHDPrimState &p,
+                               const GRMetricState &g, int dir, Real cs2,
+                               Real &lambda_m, Real &lambda_p)
+{
+    const Real v2 = ref_lower_dot(p.velx, p.vely, p.velz,
+                                  p.velx, p.vely, p.velz, g);
+    const Real vcon[3] = {p.velx, p.vely, p.velz};
+    const Real beta[3] = {g.betax, g.betay, g.betaz};
+
+    // gamma^dd via cofactor / det, matching SotonHLLE::inverse_diagonal.
+    const Real det = ref_det(g);
+    const Real guu[3] = {(g.gyy * g.gzz - g.gyz * g.gyz) / det,
+                         (g.gxx * g.gzz - g.gxz * g.gxz) / det,
+                         (g.gxx * g.gyy - g.gxy * g.gxy) / det};
+
+    const Real cs = std::sqrt(cs2);
+    const Real denom = 1.0 - v2 * cs2;
+    const Real vd = vcon[dir];
+    const Real root = std::sqrt((1.0 - v2) * (guu[dir] * (1.0 - v2 * cs2) -
+                                              vd * vd * (1.0 - cs2)));
+    lambda_m = g.alpha * (vd * (1.0 - cs2) - cs * root) / denom - beta[dir];
+    lambda_p = g.alpha * (vd * (1.0 - cs2) + cs * root) / denom - beta[dir];
+}
+
+//! With B^i = 0 the MHD fast-magnetosonic speeds must collapse onto the
+//! Banyuls acoustic speeds exactly (b^2 = 0 => va2 = 0 => u2 = cs2).
+static void test_wave_speeds_reduce_to_banyuls()
+{
+    GRMHDPrimState p = oblique_state();
+    p.Bx = 0.0;
+    p.By = 0.0;
+    p.Bz = 0.0;
+    const GRMetricState g = curved_metric();
+    const Real gamma = 5.0 / 3.0;
+    const Real h = 1.0 + p.eps + p.press / p.rho;
+    const Real cs2 = gamma * p.press / (p.rho * h);
+
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        Real want_m, want_p;
+        ref_banyuls_speeds(p, g, dir, cs2, want_m, want_p);
+        const auto sf = SotonHLLE::state_and_flux(p, g, dir, gamma);
+        check_close(sf.lambda_minus, want_m, 1.0e-13, "lambda_minus (B=0)");
+        check_close(sf.lambda_plus, want_p, 1.0e-13, "lambda_plus (B=0)");
+    }
+}
+
+//! Basic physical sanity of the magnetised speeds: ordered, subluminal
+//! relative to the coordinate light cone (|lambda + beta^d| <= alpha *
+//! sqrt(gamma^dd)), and bracketing the fluid advection speed
+//! alpha v^d - beta^d.  Also: adding a magnetic field must not slow the
+//! fast wave down below the acoustic one.
+static void test_wave_speeds_sane_with_field()
+{
+    const GRMHDPrimState magnetised = oblique_state();
+    GRMHDPrimState unmagnetised = magnetised;
+    unmagnetised.Bx = 0.0;
+    unmagnetised.By = 0.0;
+    unmagnetised.Bz = 0.0;
+    const GRMetricState g = curved_metric();
+    const Real gamma = 5.0 / 3.0;
+    const Real det = ref_det(g);
+    const Real guu[3] = {(g.gyy * g.gzz - g.gyz * g.gyz) / det,
+                         (g.gxx * g.gzz - g.gxz * g.gxz) / det,
+                         (g.gxx * g.gyy - g.gxy * g.gxy) / det};
+    const Real vcon[3] = {magnetised.velx, magnetised.vely, magnetised.velz};
+    const Real beta[3] = {g.betax, g.betay, g.betaz};
+
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        const auto mag = SotonHLLE::state_and_flux(magnetised, g, dir, gamma);
+        const auto aco =
+            SotonHLLE::state_and_flux(unmagnetised, g, dir, gamma);
+
+        assert(mag.lambda_minus <= mag.lambda_plus);
+
+        const Real advect = g.alpha * vcon[dir] - beta[dir];
+        assert(mag.lambda_minus <= advect && advect <= mag.lambda_plus);
+
+        const Real light = g.alpha * std::sqrt(guu[dir]);
+        assert(std::fabs(mag.lambda_minus + beta[dir]) <= light * (1.0 + 1e-12));
+        assert(std::fabs(mag.lambda_plus + beta[dir]) <= light * (1.0 + 1e-12));
+
+        assert(mag.lambda_plus >= aco.lambda_plus - 1e-13);
+        assert(mag.lambda_minus <= aco.lambda_minus + 1e-13);
+    }
+}
+
 int main()
 {
     test_tau_matches_spritz();
     test_conserved_vector_matches_reference();
     test_equal_states_give_physical_flux();
     test_outputs_finite();
+    test_wave_speeds_reduce_to_banyuls();
+    test_wave_speeds_sane_with_field();
     std::printf("test_soton_hlle: all checks passed\n");
     return 0;
 }
