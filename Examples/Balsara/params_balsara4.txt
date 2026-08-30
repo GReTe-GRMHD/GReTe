@@ -14,6 +14,32 @@
 # W is comfortably below that limit); revisit if Con2Prim reports
 # clamping near the interface.
 
+# ---- Known risk: reconstruction scheme robustness at this test's extreme flow ----
+# Observed (smoke test, evolution.max_steps=1 and 5, grmhd.use_soton_afd=1):
+# this run aborts within the first RHS evaluation,
+# amrex::Abort::0::NaN in GRAMRLevel::post_timestep, preceded by a flood
+# of "GRMHD_ComputeRHS: con2prim failed and could not be corrected"
+# messages and AFD eq. (14)-correction rejections. Reproducible at
+# max_steps=1, i.e. immediate, not a slow drift.
+#
+# Verified not a params or initial-data bug: this file's values match the
+# reference table exactly, and BalsaraInitialData.hpp's left/right
+# selection and vector-potential sign convention were independently
+# re-checked and are correct. This looks like a genuine AFD-WENO(5,3)
+# reconstruction-robustness gap at this test's extreme Lorentz factor
+# (W~22.4) combined with a full perpendicular-field reversal
+# (By/Bz: +7.0 -> -7.0), analogous to the test 3 risk documented in
+# params_balsara3.txt but with a different failure mechanism. Spritz and
+# GRHydro both need a more dissipative reconstruction for their hardest
+# test; grmhd.afd_force_minmod = 1 switches the AFD sweep to MINMOD.
+#
+# con2prim_gamma_ideal is set explicitly in the con2prim block below
+# because check_params() seeds the ParmParse database with
+# GRHydroCon2Prim::Params's 4/3 default before
+# SimulationParameters::con2prim_params() applies balsara_adiab_gamma;
+# without that line con2prim would recover at Gamma=4/3 while the fluxes
+# use 5/3. The abort above happens with the line in place.
+
 # ---- Balsara 4 left/right state ----
 balsara_rho_L = 1.0
 balsara_rho_R = 1.0
