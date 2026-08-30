@@ -33,6 +33,14 @@ balsara_adiab_gamma = 1.6666666666667
 grmhd.B_background = 5.0 0.0 0.0
 
 # ---- con2prim (RePrimAnd) ----
+# con2prim_gamma_ideal must match balsara_adiab_gamma above; see
+# SimulationParameters.hpp: con2prim_params()'s attempt to seed
+# gamma_ideal from initial_params().adiab_gamma is dead code, because
+# check_params() already queryAdd's con2prim_gamma_ideal into the
+# ParmParse database beforehand using GRHydroCon2Prim::Params's own
+# default (4/3), so without this explicit line con2prim silently
+# recovers with Gamma=4/3 regardless of this test's actual Gamma.
+con2prim_gamma_ideal = 1.6666666666667
 con2prim_rho_atmo = 1.0e-10
 con2prim_rho_strict = 1.0e-5
 con2prim_z_lim = 100.0
@@ -71,7 +79,7 @@ evolution.sigma = 0.1
 evolution.stop_time = 0.4
 evolution.max_steps = 100000
 amr.check_int = -1
-amr.plot_int = 10
+amr.plot_int = 100
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
 # path; see Examples/AlfvenWave/params.txt for the same selector) ----

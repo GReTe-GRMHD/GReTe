@@ -33,6 +33,22 @@ Table III).
 - No AMR / `tag_cells` refinement criterion (fixed single-level grid,
   matching `Examples/AlfvenWave`).
 
+## Known limitations
+
+- The x-boundary condition (`FIRST_ORDER_EXTRAPOLATION_BC`, AMReX's
+  `foextrap`) fills ghost cells with a constant copy of the nearest
+  interior value, but `Avec`'s `Ay`/`Az` components grow *linearly* in x
+  away from `x0` (see `BalsaraInitialData.hpp`), so this BC forces
+  `d(Avec)/dx = 0` in the ghost region; since `B = curl(Avec) + background`
+  is recomputed from these ghost values every RHS evaluation, `By`/`Bz` are
+  corrupted near the `x=0` and `x=1` edges from `t=0` onward, and that
+  error propagates inward at the fast wave speed as the run proceeds.
+  Comparisons against the exact Riemann solution are only trustworthy
+  sufficiently far from both domain edges, and less of the domain stays
+  trustworthy the longer a test runs (test 5's `stop_time=0.55` is the
+  most exposed). A real linear-extrapolation BC would fix this but is
+  out of scope for the current implementation.
+
 ## Building and running
 
 Expects the same sibling checkouts as `Examples/AlfvenWave` (see that
