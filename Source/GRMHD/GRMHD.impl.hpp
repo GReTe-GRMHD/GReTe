@@ -13,7 +13,7 @@
 
 AMREX_GPU_DEVICE emtensor_t
 GRMHD::compute_emtensor(const Vars &vars, const D1Vars & /*d1*/,
-                        const Tensor<2, amrex::Real> &h_UU,
+                        const Tensor::Rank2 &h_UU,
                         const Tensor<3, amrex::Real> & /*chris_ULL*/) const
 {
     GRMHDPrimState prim{};
@@ -27,27 +27,26 @@ GRMHD::compute_emtensor(const Vars &vars, const D1Vars & /*d1*/,
     prim.By    = vars.Bvec(1);
     prim.Bz    = vars.Bvec(2);
 
-    // Physical (non-conformal) metric components, reconstructed from
-    // CCZ4's conformal h_UU and chi, CCZ4Vars stores the conformal
-    // metric h_ij (vars.h(i,j)) with gamma_ij = h_ij / chi, so the
-    // physical inverse is gamma^{ij} = chi * h^{ij} = chi * h_UU[i][j].
-    // GRMHDExternal's stub only needs the *lower*-index physical metric
-    // for its own internal use, so this passes the conformal pieces
-    // through unmodified and leaves any chi-rescaling responsibility on
-    // the stub's implementation, matching ScalarField::compute_emtensor's
-    // own convention of dividing by vars.chi() itself rather than
-    // pre-dividing here.
+    // Physical (non-conformal) spatial metric gamma_ij = h_ij / chi.
+    // CCZ4Vars stores the conformal h_ij (vars.h(i,j)); GRMetricState is
+    // documented (GRMHDExternal.hpp) to carry the physical gamma_ij, the
+    // same convention GRMHD_HLLE and AlfvenWaveLevel.cpp:292 already use,
+    // so the division by chi happens here rather than being deferred to
+    // the implementation.  The conformal pair (chi, h_UU) is still passed
+    // through separately, since gamma^{ij} = chi * h_UU is how
+    // GRMHD_ComputeEMTensor forms the inverse for trS.
+    const amrex::Real inv_chi = 1.0 / vars.chi();
     GRMetricState metric{};
     metric.alpha = vars.lapse();
     metric.betax = vars.shift(0);
     metric.betay = vars.shift(1);
     metric.betaz = vars.shift(2);
-    metric.gxx   = vars.h(0, 0);
-    metric.gxy   = vars.h(0, 1);
-    metric.gxz   = vars.h(0, 2);
-    metric.gyy   = vars.h(1, 1);
-    metric.gyz   = vars.h(1, 2);
-    metric.gzz   = vars.h(2, 2);
+    metric.gxx   = vars.h(0, 0) * inv_chi;
+    metric.gxy   = vars.h(0, 1) * inv_chi;
+    metric.gxz   = vars.h(0, 2) * inv_chi;
+    metric.gyy   = vars.h(1, 1) * inv_chi;
+    metric.gyz   = vars.h(1, 2) * inv_chi;
+    metric.gzz   = vars.h(2, 2) * inv_chi;
 
     return GRMHD_ComputeEMTensor(prim, vars.chi(), h_UU, metric);
 }

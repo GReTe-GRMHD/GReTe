@@ -12,21 +12,13 @@
 #include <AMReX_REAL.H>
 #include <AMReX_GpuQualifiers.H>
 
-//! Declares the three pieces this project's design
-//! (planning/grete_grmhd_extension_plan.md sec. 8) deliberately leaves for
-//! someone else to supply: the HLLE Riemann solver, the GRMHD flux
-//! Jacobian, and the ideal-MHD stress-energy tensor. Everything in
-//! GRMHDFluxes.hpp, GRMHDSources.hpp, and GRMHD.hpp calls these through the
-//! plain-data types below rather than through the CellData-backed
-//! GRHydroVars accessors, so an external implementation doesn't need to
-//! know anything about GRTeclyn's grid-function machinery, just the
-//! GRHydro variable names (planning/matter_variables.md) and the local ADM
-//! metric.
+//! Plain-data state types, and declarations of the HLLE Riemann solver
+//! (SotonHLLE.hpp), the ideal-MHD stress-energy tensor (SotonEMTensor.hpp),
+//! both included at the end of this file, and the GRMHD flux Jacobian.
+//! Variable names follow GRHydro (planning/matter_variables.md).
 //!
-//! No definitions are provided in this header or in
-//! GRMHDExternal.cpp. Linking any executable that actually calls these
-//! functions requires supplying that .cpp separately. The stub
-//! definitions currently in GRMHDExternal.cpp all amrex::Abort().
+//! GRMHD_FluxJacobian is a stub that aborts. Only the legacy sweep
+//! (grmhd.use_soton_afd = 0) calls it, so that sweep cannot run.
 
 //! Primitive state at a point, GRHydro naming (planning/matter_variables.md).
 struct GRMHDPrimState
@@ -78,31 +70,21 @@ void GRMHD_FluxJacobian(const GRMHDConsState &cons,
                         const GRMetricState &metric, int direction,
                         amrex::Real A_out[5][5]);
 
-//! Ideal-MHD stress-energy tensor T^{munu}, decomposed into the
-//! CCZ4/ADM-projected quantities CCZ4RHSWithMatter's matter_t interface
-//! expects (planning/grete_grmhd_extension_plan.md sec. 8; formula in
-//! planning/spritz_equations.md sec. 2: T^{munu} = (rho h + b^2) u^mu u^nu
-//! + (p_gas + p_mag) g^{munu} - b^mu b^nu). `chi` and `h_UU` are CCZ4's
-//! conformal factor and conformal inverse spatial metric (i.e. the same
-//! quantities ScalarField::compute_emtensor uses, see GRMHD.impl.hpp),
-//! responsibility for any chi-rescaling of the output is on this
-//! function's implementation, matching ScalarField's own convention.
-emtensor_t GRMHD_ComputeEMTensor(const GRMHDPrimState &prim,
-                                 amrex::Real chi,
-                                 const Tensor::Rank2 &h_UU,
-                                 const GRMetricState &metric);
+//! ADM projections (rho, S_i, S_ij, S) of the ideal-MHD stress-energy tensor,
+//! as CCZ4RHSWithMatter's matter_t interface expects
+//! (planning/spritz_equations.md sec. 2).
+//!
+//! `metric`'s gxx..gzz are the physical spatial metric gamma_ij; `chi` and
+//! `h_UU` are CCZ4's conformal factor and conformal inverse metric, so that
+//! gamma^{ij} = chi * h_UU(i,j).
+AMREX_GPU_HOST_DEVICE emtensor_t
+GRMHD_ComputeEMTensor(const GRMHDPrimState &prim, amrex::Real chi,
+                      const Tensor::Rank2 &h_UU, const GRMetricState &metric);
 
-//! The raw (upper-index, 4-D) stress-energy tensor components T^{00},
-//! T^{0i}, T^{ij}, needed directly by GRMHDSources.hpp's metric-
-//! derivative-free geometric source terms (planning/spritz_equations.md
-//! sec. 3, S_{S_k}/S_tau); a different projection of the same physics
-//! as GRMHD_ComputeEMTensor's ADM-projected (rho, S_i, S_ij) output
-//! (which instead feeds CCZ4RHSWithMatter's own metric-coupling terms).
-//! Exposed as a second stub, alongside GRMHD_ComputeEMTensor, rather than
-//! reconstructing one from the other here, to avoid this project
-//! second-guessing the externally-supplied stress-energy tensor code's
-//! own internal conventions (see planning/grete_grmhd_extension_plan.md
-//! sec. 8).
+//! The upper-index components T^{00}, T^{0i}, T^{ij}, used by the geometric
+//! sources (GRMHDSources.hpp). GRMHD_ComputeEMTensor and this share one core
+//! in SotonEMTensor.hpp; Tests/GRMHD/test_soton_emtensor.cpp checks that they
+//! agree.
 struct GRMHDStressTensor4D
 {
     amrex::Real T00;
@@ -110,10 +92,12 @@ struct GRMHDStressTensor4D
     amrex::Real Txx, Txy, Txz, Tyy, Tyz, Tzz;
 };
 
-GRMHDStressTensor4D
+//! Defined in SotonEMTensor.hpp.
+AMREX_GPU_HOST_DEVICE GRMHDStressTensor4D
 GRMHD_ComputeStressTensor4D(const GRMHDPrimState &prim,
                             const GRMetricState &metric);
 
+#include "SotonEMTensor.hpp"
 #include "SotonHLLE.hpp"
 
 #endif /* GRMHDEXTERNAL_HPP_ */
