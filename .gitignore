@@ -26,3 +26,4 @@ slice*.txt
 # Python
 __pycache__/
 *.pyc
+*.swp
