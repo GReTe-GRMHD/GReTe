@@ -2,6 +2,7 @@
 #define SOTONHLLE_HPP_
 
 #include <AMReX_BLassert.H>
+#include <AMReX_REAL.H>
 #include <cmath>
 
 //! HLLE Riemann solver ported from RAKI, our own GRMHD thorn
@@ -23,18 +24,27 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real clamp01(Real value)
     return value < 0.0 ? 0.0 : (value > 1.0 - 1.0e-12 ? 1.0 - 1.0e-12 : value);
 }
 
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real determinant(const GRMetricState &g)
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real
+determinant(const GRMetricState &g)
 {
     return g.gxx * (g.gyy * g.gzz - g.gyz * g.gyz) -
            g.gxy * (g.gxy * g.gzz - g.gyz * g.gxz) +
            g.gxz * (g.gxy * g.gyz - g.gyy * g.gxz);
 }
 
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-inverse_diagonal(const GRMetricState &g, Real inverse[3])
+//! determinant(), floored at tiny_denom. Use it for both sqrt(det gamma) and
+//! the inverse-metric diagonal: a reconstructed face metric can lose positive
+//! definiteness at low density.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real
+floored_determinant(const GRMetricState &g)
 {
     const Real det_raw = determinant(g);
-    const Real det = det_raw > tiny_denom ? det_raw : tiny_denom;
+    return det_raw > tiny_denom ? det_raw : tiny_denom;
+}
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+inverse_diagonal(const GRMetricState &g, Real det, Real inverse[3])
+{
     inverse[0] = (g.gyy * g.gzz - g.gyz * g.gyz) / det;
     inverse[1] = (g.gxx * g.gzz - g.gxz * g.gxz) / det;
     inverse[2] = (g.gxx * g.gyy - g.gxy * g.gxy) / det;
@@ -90,13 +100,15 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
 
     const Real v2 = clamp01(spatial_dot(v[0], v[1], v[2], v[0], v[1], v[2], g));
     const Real W = 1.0 / std::sqrt(1.0 - v2);
+    //! h is not floored here.
     const Real h = 1.0 + p.eps + press / rho;
     const Real B2 = spatial_dot(B[0], B[1], B[2], B[0], B[1], B[2], g);
     const Real Bv = B[0] * vlow[0] + B[1] * vlow[1] + B[2] * vlow[2];
     const Real b2 = B2 / (W * W) + Bv * Bv;
     const Real pstar = press + 0.5 * b2;
     const Real Q = rho * h * W * W + B2;
-    const Real sqrtg = std::sqrt(determinant(g));
+    const Real det = floored_determinant(g);
+    const Real sqrtg = std::sqrt(det);
     const Real D = sqrtg * rho * W;
     const Real S[3] = {sqrtg * (Q * vlow[0] - Bv * Blow[0]),
                        sqrtg * (Q * vlow[1] - Bv * Blow[1]),
@@ -115,7 +127,9 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
     const Real Bdir_over_W = B[dir] / W;
 
     StateAndFlux out{};
-    out.U[0] = D; out.U[1] = S[0]; out.U[2] = S[1]; out.U[3] = S[2]; out.U[4] = tau;
+    out.U[0] = D;
+    out.U[1] = S[0]; out.U[2] = S[1]; out.U[3] = S[2];
+    out.U[4] = tau;
     out.F[0] = D * vhat;
     for (int m = 0; m < 3; ++m)
     {
@@ -125,11 +139,17 @@ state_and_flux(GRMHDPrimState p, const GRMetricState &g, int dir, Real gamma,
     out.F[4] = tau * vhat + sqrtg * alpha * pstar * v[dir] -
                sqrtg * alpha * alpha * b0 * Bdir_over_W;
 
+    //! Soton_HLLE2.cc's wave-speed routines floor h at 1.0
+    //! (`const double h = std::max(1.0 + eps + press/rho, 1.0);`); the
+    //! flux/conserved-variable routine above does not. Ported here for the
+    //! wave-speed quantities (cs2 gamma-law fallback, va2) only; only
+    //! bites for unphysical states with 1 + eps + p/rho < 1.
+    const Real h_ws = h > 1.0 ? h : 1.0;
     const Real cs2 =
-        clamp01(cs2_in >= 0.0 ? cs2_in : gamma * press / (rho * h));
-    const Real va2 = b2 / (rho * h + b2);
+        clamp01(cs2_in >= 0.0 ? cs2_in : gamma * press / (rho * h_ws));
+    const Real va2 = b2 / (rho * h_ws + b2);
     const Real u2 = clamp01(va2 + cs2 * (1.0 - va2));
-    Real guu[3]; inverse_diagonal(g, guu);
+    Real guu[3]; inverse_diagonal(g, det, guu);
     const Real denom = 1.0 - v2 * u2;
     if (!(denom > tiny_denom))
     {

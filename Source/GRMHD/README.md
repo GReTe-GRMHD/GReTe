@@ -79,10 +79,14 @@ visibility:
   EOS `GRHydroCon2Prim` recovers primitives with (RePrimAnd). Wiring
   RePrimAnd's sound speed from the primitives cache through
   `GRMHDFluxes.hpp`/`SotonAFDFluid.hpp` into these calls is open work.
-- **`SotonHLLE.hpp`**: the thorn's pure-GRHD Banyuls wave-speed branch
-  (used when the field is negligible) is not ported; the MHD expression is
-  used unconditionally. `Tests/GRMHD/test_soton_hlle.cpp` asserts the two
-  agree at $B^i = 0$, so this is a simplification, not an approximation.
+- **`SotonHLLE.hpp`**: the thorn defines a pure-GRHD Banyuls wave-speed
+  branch (`grhd_banyuls_wave_speeds`) and a field-negligibility test
+  (`grhd_magnetic_field_negligible`), but `compute_hlle_flux` never calls
+  either -- they are dead code in `Soton_HLLE2.cc` itself, and only the
+  MHD wave-speed routine (`grmhd_state_wave_speeds`) is used. This port
+  therefore also uses the MHD expression unconditionally, which is
+  faithful to what the thorn actually runs, not a simplification of it.
+  `Tests/GRMHD/test_soton_hlle.cpp` asserts the two agree at $B^i = 0$.
 - **`SotonHLLE.hpp`**: the thorn's electron-fraction component (`DYe`) is
   not carried -- this project's conserved subsystem is `dens,scon,tau`
   only (see `GRMHDExternal.hpp`'s `GRMHDConsState`).
