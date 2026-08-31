@@ -266,7 +266,7 @@ void BalsaraLevel::specificEvalRHS(amrex::MultiFab &a_soln,
     }
     Gpu::streamSynchronize();
 
-    GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf,
+    GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf, Geom(),
                      *m_con2prim, dx, SimulationParameters::xi_damping(),
                      SimulationParameters::initial_params().adiab_gamma);
 

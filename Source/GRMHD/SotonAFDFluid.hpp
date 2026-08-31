@@ -59,30 +59,22 @@
 //! only cell-centre quantities. Its `d_i U_H` comes from the conserved
 //! stencil through `weno_recon_o5`'s `dq0`, as in the paper.
 //!
-//! `d_i B` is obtained by applying the FROZEN-WEIGHT discrete curl to `d_i A`,
-//! never by differencing the stored B field; see SotonAFDTotalFlux.hpp.
-//! This is what makes the plan sec. 5.4.2 contraction identity exact.
+//! `d_i B` is the same centre derivative applied to the stored, ghost-filled
+//! B field (GRMHDRHS.cpp pass 1). It equals the curl of `d_i A` to O(dx^4),
+//! which is enough for the correction term.
 //!
 //! If the LU is rejected or G is not finite at a cell, G is set to zero at
 //! that cell only. G depends only on the cell and the direction, so the two
 //! cells sharing a face compute bit-for-bit the same flux.
 //!
-//! Stencil WIDTH.  9 cells along `direction` for the conserved state and the
-//! metric: the correction needs `G` at c-2..c+2, and `G` at each of those
-//! needs its own 5-point `weno_recon_o5` stencil for `d_i U`.  Primitives are
-//! read over c-3..c+3 (the two neighbours' face reconstructions).  The VECTOR
-//! POTENTIAL is the widest: `d_i B` applies the curl stencil to `d_i A`
-//! (itself a +-2 stencil along the swept direction) at every slot (+-2).
-//! The curl stencil is SotonAFDJacobian::curl_stencil_{lo,hi}_offset, i.e.
-//! -5..+4 since ComputeBFromA::curl moved to AFDAO5::afd_deriv_o5 (it was
-//! +-2 with weno_deriv_o5).  So along the swept direction the potential is
-//! read over c-9..c+8, and -5..+4 transversely.  A driver with fewer than 9
-//! ghost cells must widen them or restrict the box this sweep is applied
-//! over.
-//! ===========================================================================
+//! Ghost cells: G at c-2..c+2 needs a 5-point stencil at each point, so the
+//! sweep reads c-4..c+4 (4 ghost cells); primitives are read over c-3..c+3.
+//! ComputeBFromA::curl needs 5 and runs as a separate earlier pass, so the
+//! driver requires max(4, 5) = 5.
 namespace SotonAFDFluid
 {
 using Real = amrex::Real;
+using SotonAFDTotalFlux::SotonAFDBField;
 using SotonAFDTotalFlux::SotonAFDDerivatives;
 using SotonAFDTotalFlux::SotonAFDDropCounters;
 using SotonAFDTotalFlux::SotonAFDVecPotState;
@@ -137,27 +129,26 @@ curl_of_dA(const Real dA[3][3][SotonAFDJacobian::curl_stencil_n],
 //!                       off in [-4, 4]
 //!   `pot_at(off, j, off_j)` -> SotonAFDVecPotState at `off` cells along
 //!                       `direction` AND `off_j` cells along direction `j`;
-//!                       off in [-4, 4], off_j in [-2, 2].  The transverse
-//!                       offsets are unavoidable: `d_i B` is a curl, so it
-//!                       reads A off the sweep line.  Note that when
-//!                       `j == direction` the two offsets ADD, so the vector
-//!                       potential is read out to +-6 cells ALONG the swept
-//!                       direction: `d_i B` then contains a second derivative
-//!                       along that direction (offset +-2 of the curl stencil
-//!                       on top of the +-2 of the d_i stencil, at slot +-2).
+//!                       off in [-2, 2], off_j == 0, j == direction. Used
+//!                       only for the gauge derivative `d_i U_A`.
+//!   `bcached_at(off)` -> SotonAFDBField, the cell-centred B^i materialised by
+//!                       the A->B pass and ghost-synchronised before this
+//!                       sweep, at `off` cells along `direction`, off in
+//!                       [-4, 4].
 //!   `metric_at(off)` -> GRMetricState, cell-centred, off in [-4, 4]
 //!
-//! `dx[3]` is the full cell spacing vector (all three are needed: the curl in
-//! `d_i B` differentiates along every direction, not just the swept one).
+//! `dx[3]` is the full cell spacing vector; only `dx[direction]` is used
+//! (`d_i B` now differentiates along the swept direction only, like `d_i U_H`).
 //! `counters` may be null; when non-null it receives the correction-drop
 //! counts.
 template <class PrimAccessor, class ConsAccessor, class PotAccessor,
-          class MetricAccessor>
+          class BCachedAccessor, class MetricAccessor>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
-                    MetricAccessor metric_at, Real adiabatic_gamma,
-                    Real rhs_out[5], SotonAFDDropCounters *counters)
+                    BCachedAccessor bcached_at, MetricAccessor metric_at,
+                    Real adiabatic_gamma, Real rhs_out[5],
+                    SotonAFDDropCounters *counters)
 {
     AMREX_ASSERT(direction >= 0 && direction < 3); // admissibility
     AMREX_ASSERT(dx[0] > 0.0 && dx[1] > 0.0 && dx[2] > 0.0);
@@ -283,37 +274,27 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             }
         }
 
-        // --- d_i B, as the frozen-weight curl of d_i A --------------------
-        // [curl direction j][component k][offset m - curl_stencil_lo_offset].
-        // The offset range is the curl's, which widened when
-        // ComputeBFromA::curl moved to AFDAO5::afd_deriv_o5; the INNER
-        // derivative stays weno_recon_o5's dq0, since that is the
-        // flux-derivative field AO(5,3)'s correction series is defined on.
-        Real dA[3][3][SotonAFDJacobian::curl_stencil_n];
-        for (int j = 0; j < 3; ++j)
-            for (int m = SotonAFDJacobian::curl_stencil_lo_offset;
-                 m <= SotonAFDJacobian::curl_stencil_hi_offset; ++m)
+        // --- d_i B, from the already-materialised & ghost-synced cached B
+        //     field, differenced with the same pointwise WENO-AO centre
+        //     operator (weno_recon_o5's dq0) used for d_i U_H and d_i g.
+        //     Differencing B instead of curling d_i A keeps the curl stencil
+        //     (-5..+4) from composing onto this sweep's own +-2 stencils.
+        //     The two agree to O(dx^4), which the eq. (14) correction
+        //     (an O(dx^2)/O(dx^4) term) does not resolve.  See the header note.
+        {
+            Real stencil[3][5];
+            for (int t = -2; t <= 2; ++t)
             {
-                Real stencil[3][5];
-                for (int t = -2; t <= 2; ++t)
-                {
-                    const SotonAFDVecPotState u = pot_at(s + t, j, m);
-                    for (int k = 0; k < 3; ++k)
-                        stencil[k][t + 2] = u.A[k];
-                }
+                const SotonAFDBField b = bcached_at(s + t);
                 for (int k = 0; k < 3; ++k)
-                {
-                    Real a = 0.0, b = 0.0;
-                    AFDAO5::weno_recon_o5(
-                        &stencil[k][2], h, &a, &b,
-                        &dA[j][k][m - SotonAFDJacobian::curl_stencil_lo_offset]);
-                }
+                    stencil[k][t + 2] = b.B[k];
             }
-
-        const GRMetricState g_slot = metric_at(s);
-        const Real det_slot = SotonAFDJacobian::metric_det(g_slot);
-        AMREX_ASSERT(det_slot > 0.0); // positive determinant
-        curl_of_dA(dA, dx, std::sqrt(det_slot), d.dB);
+            for (int k = 0; k < 3; ++k)
+            {
+                Real a = 0.0, bb = 0.0;
+                AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &bb, &d.dB[k]);
+            }
+        }
 
         // --- d_i g_m ------------------------------------------------------
         {
@@ -333,8 +314,10 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             }
         }
 
-        // --- G at this slot (gates P2/P3 handled inside; on a drop G is
-        //     exactly zero, which is the plan sec. 5.7 policy) -------------
+        // --- G at this slot (drops handled inside; on a drop G is
+        //     exactly zero) -------------
+        const GRMetricState g_slot = metric_at(s);
+        AMREX_ASSERT(SotonAFDJacobian::metric_det(g_slot) > 0.0); // admissibility
         Real G[9];
         SotonAFDTotalFlux::soton_afd_total_flux_derivative(
             prim_at(s), cons_at(s), g_slot, pot_at(s, direction, 0), direction,

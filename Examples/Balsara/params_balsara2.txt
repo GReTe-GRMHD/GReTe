@@ -54,9 +54,9 @@ xi_damping = 1.5
 # ---- domain: 1-D shock tube along x, per design spec sec. 3.6 ----
 amr.n_cell = 1600 16 16
 amr.max_level = 0
-amr.blocking_factor = 16
+amr.blocking_factor = 8
 amr.n_proper = 2
-evolution.num_ghosts = 9
+evolution.num_ghosts = 5
 geometry.prob_extent = 1.0 0.01 0.01
 geometry.is_periodic = 0 1 1
 boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC UNSET_BC UNSET_BC

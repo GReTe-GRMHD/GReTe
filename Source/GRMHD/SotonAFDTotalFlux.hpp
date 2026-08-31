@@ -46,6 +46,13 @@ struct SotonAFDVecPotState
     Real Psi;
 };
 
+//! Cell-centred magnetic field at a point: the undensitised Eulerian B^i
+//! (GRHydro `Bvec`) stored by GRMHDRHS.cpp pass 1.
+struct SotonAFDBField
+{
+    Real B[3];
+};
+
 //! Per-step drop counters.  The driver allocates one of
 //! these in memory the kernel can reach (device memory under a GPU build),
 //! zeroes it at the start of each RHS evaluation and reads it back afterwards.
