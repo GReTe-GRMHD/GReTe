@@ -10,7 +10,32 @@ their headers, are distributed under those licences, and are listed below.
 | GReTe file(s) | derived from | copyright | licence |
 |---|---|---|---|
 | `Main_*.cpp`, `*Level.*`, `StateVariables.hpp`, `SimulationParameters.hpp` and `GNUmakefile` in `Examples/`, `Tools/LoreneToAMReX/GNUmakefile`, `Source/Tagging/DensTagger.hpp`, and the files in `Source/GRMHD` and `Tests/GRMHD` whose header mentions GRTeclyn | **GRTeclyn** ([github.com/GRTLCollaboration/GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn)) | (c) 2022 The GRTL Collaboration | BSD 3-Clause (`LICENSES/BSD-3-Clause-GRTeclyn.txt`) |
+| `Examples/BNS/LoreneBinNSReader.cpp`, `Examples/BNS/LoreneUnits.hpp`, `Examples/BNS/BNSDecomposition.hpp` | Einstein Toolkit thorn **Meudon_Bin_NS**, `src/Bin_NS.cc` ([bitbucket.org/einsteintoolkit/einsteininitialdata](https://bitbucket.org/einsteintoolkit/einsteininitialdata)) | (c) 2009 Erik Schnetter, (c) 2010 Frank Löffler | GPL v2 or later |
 | `Tests/GRMHD/test_soton_emtensor.cpp` (the `reference_lower_T_asterx` check only) | **AsterX**, `AsterX/src/tmunu.cxx` ([github.com/jaykalinani/AsterX](https://github.com/jaykalinani/AsterX)) | M. Chabanov, L. Ji, J. Kalinani, A. Wen and contributors | LGPL v3 (`LICENSES/LGPL-3.0.txt`) |
+
+The GPL-derived files are distributed under the GPL (version 2 or later),
+as their licence requires. A binary that links them is also covered by
+the GPL; this matters for the BNS example (`Examples/BNS`,
+`Tools/LoreneToAMReX`). The converter also links LORENE itself
+([lorene.obspm.fr](https://lorene.obspm.fr/)), which is licensed under
+the GPL (version 2 or later).
+
+## Our own earlier code
+
+These files are ported from **RAKI**, our own GRMHD thorn for the Einstein
+Toolkit (R. Matur, B. Karakas, I. Hawke), or from its earlier version,
+**SotonGRMHD**. They are not third-party code:
+
+- `Source/GRMHD/SotonHLLE.hpp`: HLLE Riemann solver
+- `Source/GRMHD/SotonEMTensor.hpp`: stress-energy tensor
+- `Source/GRMHD/AFDAO5.hpp`: AFD-WENO kernels
+- `Source/GRMHD/GRMHDPPLim.hpp`: flux limiter and conserved-state projection
+
+The flux limiter in `GRMHDPPLim.hpp` is a GRMHD version of the
+positivity-preserving limiter in **WhiskyTHC** (D. Radice, L. Rezzolla and
+F. Galeazzi, [arXiv:1312.5004](https://arxiv.org/abs/1312.5004)), which
+follows Hu, Adams and Shu
+([arXiv:1203.1540](https://arxiv.org/abs/1203.1540)).
 
 ## Data
 

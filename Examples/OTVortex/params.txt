@@ -1,0 +1,71 @@
+# Special-relativistic Orszag-Tang vortex (Orszag & Tang 1979; RMHD form
+# from Beckwith & Stone 2011 sec. 4.8 / Del Zanna et al. 2007 sec. 4.3 /
+# Mignone & Bodo 2006). See OTVortexInitialData.hpp for the profile and
+# the closed-form vector potential, verified against periodic ghost
+# filling by Tests/GRMHD/test_ot_vortex_vecpot.cpp.
+#
+# This is a smoke/qualitative low-resolution run (64x64), not a converged
+# high-resolution turbulence study; the point is exercising real 2-D
+# structure (vs. the 1-D Balsara shock tubes and the 1-D Alfven wave)
+# through the actual AFD-WENO+HLLE+con2prim pipeline, no shortcuts.
+
+# ---- profile: standard OT-vortex values ----
+# GRParmParse does not evaluate expressions, so rho0 = 25/(36*pi) and
+# p0 = 5/(12*pi) are given as literals (double precision).
+otvortex_rho0        = 0.22104853207207686
+otvortex_p0          = 0.1326291192432461
+otvortex_v0          = 0.5
+otvortex_B0          = 1.0
+otvortex_adiab_gamma = 1.6666666666666667
+
+# No uniform background: both B_x=-sin(y) and B_y=sin(2x) have zero mean
+# over the periodic domain (see OTVortexInitialData.hpp derivation),
+# unlike AlfvenWave/Balsara, nothing is carried outside Avec.
+grmhd.B_background = 0.0 0.0 0.0
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 1.6666666666666667
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: doubly-periodic 2-D vortex in x-y, thin z (same "2-D via a
+# thin 3-D slab" convention as AlfvenWave's y/z) ----
+amr.n_cell           = 64 64 8
+amr.max_level        = 0
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 6.283185307179586 6.283185307179586 0.7853981633974483
+geometry.is_periodic = 1 1 1
+
+# ---- fixed (Cowling) spacetime: OT vortex is a special-relativistic
+# test, posed on a fixed Minkowski background ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1 means
+# the CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: a modest run to let the vortex develop real
+# structure (shocks and current sheets form well before t=1 at this
+# normalization) without a long wall-clock cost ----
+evolution.stop_time = 1.0
+evolution.max_steps = 100000
+amr.check_int       = -1
+amr.plot_int        = 20
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
+# path; see Examples/AlfvenWave/params.txt for the same selector) ----
+grmhd.use_soton_afd = 1

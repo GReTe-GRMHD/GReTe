@@ -1,0 +1,70 @@
+# TOV neutron star with mesh refinement. Same star and initial data as
+# ../TOV/ (see ../TOV/README.md and TOVSolver.hpp for the derivation);
+# the difference is TOVLevel::tag_cells, which applies a refinement
+# criterion instead of a fixed single-level grid.
+#
+# Criterion: tag every cell within a shrinking spherical shell around
+# the star's centre (radius 1.5*R_isotropic at level 0, halved at each
+# successive level), the same "halve the refined region per level"
+# spirit as GRTeclyn's FixedGridsTagger, but a sphere matching the
+# star's own symmetry rather than a fraction-of-domain-length box.
+
+tov_rho_center = 1.28e-3
+tov_K          = 100.0
+tov_Gamma      = 2.0
+# Same empirically-required match as ../TOV/params.txt (see that file's
+# comment: a mismatched or too-low atmosphere floor
+# produces con2prim failures and a NaN abort at the steep TOV surface).
+tov_rho_atmo   = 1.0e-7
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 2.0
+con2prim_rho_atmo    = 1.0e-7
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: same 40^3 box as ../TOV/, but a coarser base grid
+# (32^3, dx ~ 1.25); one level of 2x refinement (amr.max_level=1)
+# brings the finest resolution near the star to dx ~ 0.625, finer than
+# ../TOV/'s uniform 48^3 (dx ~ 0.83), at a lower total cell count. ----
+amr.n_cell           = 32 32 32
+amr.max_level        = 2
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 40.0 40.0 40.0
+geometry.is_periodic = 0 0 0
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+# amr.ref_ratio defaults to 2 per level; amr.regrid_int defaults to
+# regridding every coarse step on level 0; both left at GRTeclyn's
+# defaults (BaseParameterChecker.hpp).
+
+# ---- fixed (Cowling) spacetime: this milestone isolates AMR
+# regridding + the fluid scheme, same as ../TOV/ ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: a short smoke check: does the star sit still
+# under regridding, does con2prim survive on a grid that gets finer/
+# coarser under it ----
+evolution.stop_time = 5.0
+evolution.max_steps = 100000
+amr.check_int       = -1
+amr.plot_int         = 5
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
+grmhd.use_soton_afd = 1
