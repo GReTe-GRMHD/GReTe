@@ -290,7 +290,7 @@ void AlfvenWaveLevel::specificEvalRHS(amrex::MultiFab &a_soln,
     // Avec/Psi (AFD-as-derivative-operator), overwriting whatever
     // CCZ4RHSWithMatter's (no-op) add_matter_rhs left in those
     // components. ---
-    GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf,
+    GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf, Geom(),
                      *m_con2prim, dx, SimulationParameters::xi_damping(),
                      SimulationParameters::initial_params().adiab_gamma);
 

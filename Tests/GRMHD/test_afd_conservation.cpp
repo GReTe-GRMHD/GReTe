@@ -279,6 +279,18 @@ static inline TF::SotonAFDVecPotState pot_at(int i, int j, int k)
     u.Psi          = s_pot[b + 3];
     return u;
 }
+// The materialised cached B the sweep differences for d_i B: this test carries
+// B^i in the primitive state itself, exactly as GRMHDRHS.cpp Pass 1 writes it
+// into the primitive cache.
+static inline TF::SotonAFDBField bcached_at(int i, int j, int k)
+{
+    const GRMHDPrimState p = prim_at(i, j, k);
+    TF::SotonAFDBField b{};
+    b.B[0] = p.Bx;
+    b.B[1] = p.By;
+    b.B[2] = p.Bz;
+    return b;
+}
 } // namespace Grid
 
 #define MAKE_ACCESSORS(I, J, K, DIR)                                           \
@@ -302,6 +314,11 @@ static inline TF::SotonAFDVecPotState pot_at(int i, int j, int k)
         d[DIR] += off;                                                         \
         d[jj] += off_j;                                                        \
         return Grid::pot_at((I) + d[0], (J) + d[1], (K) + d[2]);               \
+    };                                                                         \
+    auto acc_bcached = [&](int off) {                                          \
+        int d[3] = {0, 0, 0};                                                  \
+        d[DIR] += off;                                                         \
+        return Grid::bcached_at((I) + d[0], (J) + d[1], (K) + d[2]);           \
     }
 
 // ===========================================================================
@@ -314,13 +331,13 @@ static inline TF::SotonAFDVecPotState pot_at(int i, int j, int k)
 //  step: the lemma fails loudly (and the shared-face check is reported invalid) if they drift.
 // ===========================================================================
 template <class PrimAccessor, class ConsAccessor, class PotAccessor,
-          class MetricAccessor>
+          class BCachedAccessor, class MetricAccessor>
 static void
 replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
-                    MetricAccessor metric_at, Real adiabatic_gamma,
-                    Real Fnum_lo_out[5], Real Fnum_hi_out[5],
-                    TF::SotonAFDDropCounters *counters)
+                    BCachedAccessor bcached_at, MetricAccessor metric_at,
+                    Real adiabatic_gamma, Real Fnum_lo_out[5],
+                    Real Fnum_hi_out[5], TF::SotonAFDDropCounters *counters)
 {
     constexpr int n_prim   = SotonAFDFluid::n_prim;
     constexpr int n_metric = SotonAFDFluid::n_metric;
@@ -420,29 +437,22 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
             }
         }
 
-        Real dA[3][3][SotonAFDJacobian::curl_stencil_n];
-        for (int j = 0; j < 3; ++j)
-            for (int m = SotonAFDJacobian::curl_stencil_lo_offset;
-                 m <= SotonAFDJacobian::curl_stencil_hi_offset; ++m)
+        {
+            Real stencil[3][5];
+            for (int t = -2; t <= 2; ++t)
             {
-                Real stencil[3][5];
-                for (int t = -2; t <= 2; ++t)
-                {
-                    const TF::SotonAFDVecPotState u = pot_at(s + t, j, m);
-                    for (int k = 0; k < 3; ++k)
-                        stencil[k][t + 2] = u.A[k];
-                }
+                const TF::SotonAFDBField b = bcached_at(s + t);
                 for (int k = 0; k < 3; ++k)
-                {
-                    Real a = 0.0, b = 0.0;
-                    AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &b,
-                                          &dA[j][k][m - SotonAFDJacobian::curl_stencil_lo_offset]);
-                }
+                    stencil[k][t + 2] = b.B[k];
             }
+            for (int k = 0; k < 3; ++k)
+            {
+                Real a = 0.0, bb = 0.0;
+                AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &bb, &d.dB[k]);
+            }
+        }
 
         const GRMetricState g_slot = metric_at(s);
-        const Real det_slot        = SotonAFDJacobian::metric_det(g_slot);
-        SotonAFDFluid::curl_of_dA(dA, dx, std::sqrt(det_slot), d.dB);
 
         {
             Real stencil[n_metric][5];
@@ -582,12 +592,12 @@ static void equivalence_lemma_and_shared_face_check(unsigned long long &lu_drops
 
                     Real rhs[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
                     SotonAFDFluid::add_flux_divergence(
-                        dir, dx, acc_prim, acc_cons, acc_pot, acc_metric, gam,
-                        rhs, &ctr_sweep);
+                        dir, dx, acc_prim, acc_cons, acc_pot, acc_bcached,
+                        acc_metric, gam, rhs, &ctr_sweep);
 
                     Real Flo[5], Fhi[5];
                     replica_face_fluxes(dir, dx, acc_prim, acc_cons, acc_pot,
-                                        acc_metric, gam, Flo, Fhi,
+                                        acc_bcached, acc_metric, gam, Flo, Fhi,
                                         &ctr_replica);
 
                     // `0.0 +` is not cosmetic: the sweep accumulates into a
@@ -688,8 +698,8 @@ static void conservation_check(unsigned long long &lu_drops, unsigned long long 
                     MAKE_ACCESSORS(i, j, k, dir);
                     SotonAFDFluid::add_flux_divergence(dir, dx, acc_prim,
                                                        acc_cons, acc_pot,
-                                                       acc_metric, gam, rhs,
-                                                       &ctr);
+                                                       acc_bcached, acc_metric,
+                                                       gam, rhs, &ctr);
                 }
                 for (int row = 0; row < 5; ++row)
                 {

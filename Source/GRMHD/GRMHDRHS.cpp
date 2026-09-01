@@ -90,25 +90,15 @@ pot_at_point(const Array4<const Real> &state, int ix, int iy, int iz)
     return u;
 }
 
-//! Stencil reach of SotonAFDFluid::add_flux_divergence along the swept
-//! direction, from that header's "STENCIL WIDTH" note plus the
-//! face-metric widening: Avec/Psi +-6, conserved state +-4, cell-centred
-//! metric +-3, primitives +-3.  These are the numbers the ghost-width check
-//! below enforces; they are not free parameters.
-//! Along the swept direction the AFD sweep reads Avec/Psi at
-//! slot(+-2) + d_iA stencil(+-2) + curl offset, the last of which is
-//! SotonAFDJacobian::curl_stencil_{lo,hi}_offset.  It was 6 while the curl
-//! used weno_deriv_o5's +-2 stencil.
-constexpr int afd_reach_potential =
-    2 + 2 + (-SotonAFDJacobian::curl_stencil_lo_offset);
+//! Stencil reaches of SotonAFDFluid::add_flux_divergence along the swept
+//! direction (see that header): conserved state, cached B, metric and
+//! Avec/Psi +-4, primitives +-3. The ghost-width check below enforces them.
 constexpr int afd_reach_conserved = 4;
-constexpr int afd_reach_primitive = 3;
+constexpr int afd_reach_primitive = 4;
 
-//! Stencil reach of ComputeBFromA::curl along each differentiated direction.
-//! Set by AFDAO5::afd_deriv_o5, which reads q[-5..+4]; it was +-2 while that
-//! curl used the design-order-4 weno_deriv_o5.  The curl pass runs over
-//! growntilebox(afd_reach_primitive), so the state ghost requirement it
-//! imposes is afd_reach_primitive + afd_reach_curl.
+//! Stencil reach of ComputeBFromA::curl (AFDAO5::afd_deriv_o5 reads
+//! q[-5..+4]). Pass 1 evaluates the curl on the valid box and then fills the
+//! ghosts, so the state needs the max of the two reaches, not their sum.
 constexpr int afd_reach_curl = AFDAO5::afd_deriv_reach_lo;
 
 //! Running totals of the AFD correction drops (LU rejected, non-finite G).
@@ -153,7 +143,7 @@ void GRMHD_AFDDropTotals(unsigned long long &lu_drops,
 
 void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                       amrex::MultiFab &rhs_mf, const amrex::MultiFab &metric_mf,
-                      const amrex::MultiFab &curv_mf,
+                      const amrex::MultiFab &curv_mf, const amrex::Geometry &geom,
                       const GRHydroCon2Prim &con2prim, amrex::Real dx,
                       amrex::Real xi_damping, amrex::Real adiabatic_gamma,
                       bool use_soton_afd)
@@ -162,33 +152,25 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
     // GRMHDSweepDirection.
     const bool use_afd = use_soton_afd || soton_afd_selected_by_params();
 
-    // Ghost-width precondition for the AFD path.  This is a genuine
-    // precondition on the caller's grid setup, not a placeholder: the sweep
-    // reads Avec/Psi out to +-6 cells along the swept direction, and reading
-    // past the filled ghost region would silently corrupt the RHS rather than
-    // fail.  The numbers come from SotonAFDFluid.hpp's stencil-width note.
+    // Ghost cells the AFD path needs. Reading past the filled region would
+    // corrupt the RHS without an error, so abort instead.
     if (use_afd)
     {
         const int ng_state = state_mf.nGrow();
         const int ng_prim  = prim_mf.nGrow();
         const int ng_metric = metric_mf.nGrow();
-        const int ng_state_needed =
-            std::max({afd_reach_potential, afd_reach_conserved,
-                      afd_reach_primitive + afd_reach_curl});
+        const int ng_state_needed = std::max(afd_reach_curl, afd_reach_conserved);
         if (ng_state < ng_state_needed ||
             ng_prim < afd_reach_primitive || ng_metric < afd_reach_primitive)
         {
             amrex::Abort(
                 "GRMHD_ComputeRHS: the Soton AFD fluid path needs at least " +
                 std::to_string(ng_state_needed) +
-                " state ghost cells (evolution.num_ghosts): +-" +
-                std::to_string(afd_reach_potential) +
-                " for Avec/Psi in the sweep, +-" +
+                " state ghost cells (evolution.num_ghosts) = max(+-" +
+                std::to_string(afd_reach_curl) +
+                " for ComputeBFromA::curl in pass 1, +-" +
                 std::to_string(afd_reach_conserved) +
-                " for the conserved state, and " +
-                std::to_string(afd_reach_primitive + afd_reach_curl) +
-                " for the curl(A) pass filling the primitive halo; "
-                "and at least " +
+                " for the pass-3 sweep); and at least " +
                 std::to_string(afd_reach_primitive) +
                 " ghost cells on the primitive and metric caches; got " +
                 std::to_string(ng_state) + ", " + std::to_string(ng_prim) +
@@ -200,10 +182,10 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         }
     }
 
-    // Passes 1-2 must fill the primitive cache over the halo the fluid sweep
-    // reads.  The pre-existing path reads primitives at +-2; the AFD path at
-    // +-3 (SotonAFDFluid.hpp).  Nothing else about those passes changes.
-    const int ng_fill = use_afd ? afd_reach_primitive : 2;
+    // Pass 2 (con2prim) fills the primitive cache over the ghost cells the
+    // sweep reads (+-4 for AFD). The AFD path's B is computed on the valid box
+    // in pass 1 and its ghosts are filled below.
+    const int ng_fill = use_afd ? afd_reach_conserved : 2;
 
     // Correction-drop counters, in memory the kernel can reach on either
     // backend; zeroed here and read back at the end of this call.
@@ -219,12 +201,13 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
     }
 
     // --- Pass 1 (device): B^i = background + curl(Avec) into prim_mf's
-    // Bvec slots.  The uniform background cannot live in Avec on a periodic
-    // domain; see ComputeBFromA::BackgroundField. ---
+    // Bvec slots (see ComputeBFromA::BackgroundField). On the AFD path the
+    // curl stencil needs all num_ghosts cells, so it is evaluated on the valid
+    // box only; the legacy path grows to ng_fill. ---
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
     {
-        const Box &bx                    = mfi.growntilebox(ng_fill);
+        const Box &bx = use_afd ? mfi.tilebox() : mfi.growntilebox(ng_fill);
         const Array4<const Real> &state  = state_mf.const_array(mfi);
         const Array4<Real> &prim         = prim_mf.array(mfi);
 
@@ -263,6 +246,57 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                        prim(ix, iy, iz, p_Bvecy) = B_out[1];
                        prim(ix, iy, iz, p_Bvecz) = B_out[2];
                    });
+    }
+
+    // --- Pass 1b (AFD path only): fill the ghosts of B for the sweep.
+    // FillBoundary handles the periodic and inter-box ghosts; those outside a
+    // non-periodic boundary copy the nearest valid B, as
+    // FIRST_ORDER_EXTRAPOLATION_BC does for Avec (see
+    // Examples/Balsara/README.md for the resulting error). ---
+    if (use_afd)
+    {
+        prim_mf.FillBoundary(geom.periodicity());
+
+        const amrex::Box domain = geom.Domain();
+        const amrex::GpuArray<int, 3> is_per{geom.isPeriodic(0),
+                                             geom.isPeriodic(1),
+                                             geom.isPeriodic(2)};
+        const auto dom_lo = domain.smallEnd();
+        const auto dom_hi = domain.bigEnd();
+        for (MFIter mfi(prim_mf); mfi.isValid(); ++mfi)
+        {
+            const Box &gbx           = mfi.growntilebox(afd_reach_conserved);
+            const Array4<Real> &prim = prim_mf.array(mfi);
+            ParallelFor(gbx,
+                        [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
+                        {
+                            int sx = ix;
+                            int sy = iy;
+                            int sz = iz;
+                            bool ghost = false;
+                            if (!is_per[0])
+                            {
+                                if (ix < dom_lo[0]) { sx = dom_lo[0]; ghost = true; }
+                                else if (ix > dom_hi[0]) { sx = dom_hi[0]; ghost = true; }
+                            }
+                            if (!is_per[1])
+                            {
+                                if (iy < dom_lo[1]) { sy = dom_lo[1]; ghost = true; }
+                                else if (iy > dom_hi[1]) { sy = dom_hi[1]; ghost = true; }
+                            }
+                            if (!is_per[2])
+                            {
+                                if (iz < dom_lo[2]) { sz = dom_lo[2]; ghost = true; }
+                                else if (iz > dom_hi[2]) { sz = dom_hi[2]; ghost = true; }
+                            }
+                            if (ghost)
+                            {
+                                prim(ix, iy, iz, p_Bvecx) = prim(sx, sy, sz, p_Bvecx);
+                                prim(ix, iy, iz, p_Bvecy) = prim(sx, sy, sz, p_Bvecy);
+                                prim(ix, iy, iz, p_Bvecz) = prim(sx, sy, sz, p_Bvecz);
+                            }
+                        });
+        }
     }
 
     // --- Pass 2 (host only: RePrimAnd is not GPU-annotated, see
@@ -408,11 +442,24 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                             return metric_at_cell(metric_arr, ix + di, iy + dj,
                                                   iz + dk);
                         };
+                        // Cell-centred B^i from passes 1 and 1b.
+                        auto bcached_at =
+                            [&](int off) -> SotonAFDTotalFlux::SotonAFDBField
+                        {
+                            const int di = (direction == 0) ? off : 0;
+                            const int dj = (direction == 1) ? off : 0;
+                            const int dk = (direction == 2) ? off : 0;
+                            SotonAFDTotalFlux::SotonAFDBField b{};
+                            b.B[0] = prim(ix + di, iy + dj, iz + dk, p_Bvecx);
+                            b.B[1] = prim(ix + di, iy + dj, iz + dk, p_Bvecy);
+                            b.B[2] = prim(ix + di, iy + dj, iz + dk, p_Bvecz);
+                            return b;
+                        };
                         const Real dxv[3] = {dx, dx, dx};
                         SotonAFDFluid::add_flux_divergence(
                             direction, dxv, prim_at, cons_at, pot_at,
-                            metric_off_at, adiabatic_gamma, rhs_fluid,
-                            counters);
+                            bcached_at, metric_off_at, adiabatic_gamma,
+                            rhs_fluid, counters);
                     }
                     else
                     {

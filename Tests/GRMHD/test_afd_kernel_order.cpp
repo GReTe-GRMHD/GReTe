@@ -476,11 +476,24 @@ static void run_sweep_convergence(bool varying_metric, const Real *dxs,
             u.Psi  = M::psi_of(x);
             return u;
         };
+        // The materialised cached B the sweep now differences for d_i B: the
+        // manufactured prim's own B^i, which is curl(A) for this A(x) profile
+        // (exactly what GRMHDRHS.cpp Pass 1 writes into the cache).
+        auto bcached_at = [&](int off)
+        {
+            const auto p = M::prim(x0 + off * h);
+            TF::SotonAFDBField b{};
+            b.B[0] = p.Bx;
+            b.B[1] = p.By;
+            b.B[2] = p.Bz;
+            return b;
+        };
 
         TF::SotonAFDDropCounters ctr{0, 0};
         Real rhs[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
         SotonAFDFluid::add_flux_divergence(0, dx, prim_at, cons_at, pot_at,
-                                           metric_at, gamma, rhs, &ctr);
+                                           bcached_at, metric_at, gamma, rhs,
+                                           &ctr);
         // Vacuity guard: a run in which the correction was dropped everywhere
         // would be measuring the uncorrected scheme.
         AMREX_ALWAYS_ASSERT(ctr.lu_drops == 0);

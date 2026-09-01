@@ -1,0 +1,86 @@
+# Balsara test 2, from Balsara (1999, ApJS 132:83), cross-checked
+# against Table 2 of Cipolletta et al. 2019 (arXiv:1912.04794) and Table
+# III of Cupp et al. 2025 (arXiv:2512.15846).
+#
+# Domain: canonical x in [-0.5, 0.5], discontinuity at x=0, relabelled
+# here as x in [0, 1], discontinuity at x0=0.5 (GRTeclyn's
+# BaseParameterChecker has no prob_lo/prob_hi; the domain always runs
+# 0..prob_extent). Every Balsara test is translation-invariant, so this
+# is a pure relabelling, not a physics change.
+
+# ---- Balsara 2 left/right state ----
+balsara_rho_L = 1.0
+balsara_rho_R = 1.0
+balsara_press_L = 30.0
+balsara_press_R = 1.0
+balsara_velx_L = 0.0
+balsara_velx_R = 0.0
+balsara_vely_L = 0.0
+balsara_vely_R = 0.0
+balsara_velz_L = 0.0
+balsara_velz_R = 0.0
+balsara_Bx = 5.0
+balsara_By_L = 6.0
+balsara_By_R = 0.7
+balsara_Bz_L = 6.0
+balsara_Bz_R = 0.7
+balsara_x0 = 0.5
+balsara_adiab_gamma = 1.6666666666667
+
+# The uniform Bx component is carried outside Avec, via
+# grmhd.B_background; see BalsaraInitialData.hpp's header comment and
+# Source/GRMHD/ComputeBFromA.hpp. Must equal balsara_Bx above.
+grmhd.B_background = 5.0 0.0 0.0
+
+# ---- con2prim (RePrimAnd) ----
+# con2prim_gamma_ideal must match balsara_adiab_gamma above; see
+# SimulationParameters.hpp: con2prim_params()'s attempt to seed
+# gamma_ideal from initial_params().adiab_gamma is dead code, because
+# check_params() already queryAdd's con2prim_gamma_ideal into the
+# ParmParse database beforehand using GRHydroCon2Prim::Params's own
+# default (4/3), so without this explicit line con2prim silently
+# recovers with Gamma=4/3 regardless of this test's actual Gamma.
+con2prim_gamma_ideal = 1.6666666666667
+con2prim_rho_atmo = 1.0e-10
+con2prim_rho_strict = 1.0e-5
+con2prim_z_lim = 100.0
+con2prim_b_lim = 100.0
+con2prim_acc = 1.0e-8
+con2prim_max_iter = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: 1-D shock tube along x, per design spec sec. 3.6 ----
+amr.n_cell = 1600 16 16
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.n_proper = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 1.0 0.01 0.01
+geometry.is_periodic = 0 1 1
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC UNSET_BC UNSET_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC UNSET_BC UNSET_BC
+
+# ---- fixed (Cowling) spacetime: every Balsara test's exact solution
+# is special-relativistic (static Minkowski background) ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: with fixed_spacetime = 1
+# the CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation = 0
+ccz4.kappa1 = 0.1
+ccz4.kappa2 = 0.0
+ccz4.kappa3 = 1.0
+ccz4.covariantZ4 = 1
+evolution.sigma = 0.1
+
+# ---- time stepping ----
+evolution.stop_time = 0.4
+evolution.max_steps = 100000
+amr.check_int = -1
+amr.plot_int = 100
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
+# path; see Examples/AlfvenWave/params.txt for the same selector) ----
+grmhd.use_soton_afd = 1

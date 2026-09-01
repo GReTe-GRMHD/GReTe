@@ -9,6 +9,7 @@
 
 #include "ComputeBFromA.hpp"
 #include "GRHydroCon2Prim.hpp"
+#include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 
 //! Fixed component layout `metric_mf`/`curv_mf` are expected to hold
@@ -56,19 +57,16 @@ enum
 //! `prim_mf` is the derived-primitives cache (GRHydroPrimVariables.hpp). It
 //! is owned by the caller and is not part of the evolved state.
 //!
-//! `use_soton_afd` selects the fluid sweep of pass 3 (plan sec. 7).  Both
-//! paths stay reachable: `false` keeps `GRMHDSweepDirection` (GRMHDFluxes.hpp)
-//! exactly as before, `true` uses `SotonAFDFluid` (AFD-WENO(5,3), with the
-//! per-face metric of SotonAFDFaceGeometry and the eq. (14) correction).
-//! It ORs with the parameter-file flag `grmhd.use_soton_afd`, so either the
-//! driver or the parameter file can select the AFD path.  The AFD path
-//! requires at least 6 state ghost cells (`evolution.num_ghosts`) and 3 on
-//! the primitive/metric caches, and aborts with an explicit message if the
-//! grid does not have them; see the check at the top of GRMHDRHS.cpp.
+//! `use_soton_afd` selects the fluid sweep: `true` for `SotonAFDFluid`,
+//! `false` for the legacy `GRMHDSweepDirection` (GRMHDFluxes.hpp). The
+//! parameter `grmhd.use_soton_afd` can also turn the AFD sweep on. It needs
+//! 5 state ghost cells (`evolution.num_ghosts`) and 4 on the primitive and
+//! metric caches, and aborts otherwise.
 void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf,
                       amrex::MultiFab &prim_mf, amrex::MultiFab &rhs_mf,
                       const amrex::MultiFab &metric_mf,
                       const amrex::MultiFab &curv_mf,
+                      const amrex::Geometry &geom,
                       const GRHydroCon2Prim &con2prim, amrex::Real dx,
                       amrex::Real xi_damping,
                       amrex::Real adiabatic_gamma,
