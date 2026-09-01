@@ -23,7 +23,7 @@
 
 using namespace amrex;
 
-void TOVLevel::variableSetUp() { stateVariableSetUp(); }
+void TOVLevel::variableSetUp() { state_variable_set_up(); }
 
 void TOVLevel::ensure_aux_multifabs()
 {
@@ -197,10 +197,10 @@ void TOVLevel::initData()
     }
 }
 
-void TOVLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+void TOVLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                                const double /*a_time*/)
 {
-    BL_PROFILE("TOVLevel::specificEvalRHS");
+    BL_PROFILE("TOVLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);
@@ -350,7 +350,7 @@ void TOVLevel::tag_cells(amrex::TagBoxArray &tags,
 
     const amrex::Real dx      = Geom().CellSize(0);
     const int level             = Level();
-    const amrex::Real refine_radius = 3.0 * r_iso * std::pow(0.5, level);
+    const amrex::Real refine_radius = 1.5 * r_iso * std::pow(0.5, level);
 
     const auto &tag_arrays = tags.arrays();
     ParallelFor(tags,
