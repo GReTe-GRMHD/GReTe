@@ -32,9 +32,9 @@ class SimulationParameters
         pp.queryAdd("tov_K", initial_params.K);
         pp.queryAdd("tov_Gamma", initial_params.Gamma);
         pp.queryAdd("tov_rho_atmo", initial_params.rho_atmo);
-        pp.queryAdd("tov_Ab", initial_params.Ab);
-        pp.queryAdd("tov_press_cut", initial_params.press_cut);
-        pp.queryAdd("tov_Avec_kappa", initial_params.Avec_kappa);
+        pp.queryAdd("seed_field.A_b", initial_params.Ab);
+        pp.queryAdd("seed_field.P_cut_frac", initial_params.press_cut);
+        pp.queryAdd("seed_field.n_s", initial_params.Avec_kappa);
 
         if (initial_params.rho_center <= 0.0)
             pp.error("tov_rho_center", "must be positive");
@@ -67,9 +67,9 @@ class SimulationParameters
         pp.get("tov_K", params.K);
         pp.get("tov_Gamma", params.Gamma);
         pp.get("tov_rho_atmo", params.rho_atmo);
-        pp.get("tov_Ab", params.Ab);
-        pp.get("tov_press_cut", params.press_cut);
-        pp.get("tov_Avec_kappa", params.Avec_kappa);
+        pp.get("seed_field.A_b", params.Ab);
+        pp.get("seed_field.P_cut_frac", params.press_cut);
+        pp.get("seed_field.n_s", params.Avec_kappa);
         return params;
     }
 
