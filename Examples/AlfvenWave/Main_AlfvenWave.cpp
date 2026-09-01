@@ -6,7 +6,7 @@
  */
 
 // Our includes
-#include "DefaultLevelBld.hpp"
+#include "DefaultLevelFactory.hpp"
 #include "GRParmParse.hpp"
 #include "SetupFunctions.hpp"
 #include "SimulationParameters.hpp"
@@ -27,9 +27,9 @@ int runGRTeclyn()
 
     amrex::Print() << "Now running the Alfven wave GRMHD test\n";
 
-    DefaultLevelBld<AlfvenWaveLevel> alfven_wave_level_bld;
+    DefaultLevelFactory<AlfvenWaveLevel> alfven_wave_level_bld;
 
-    GRAmr amr(&alfven_wave_level_bld);
+    GRAMR amr(&alfven_wave_level_bld);
 
     amrex::Real stop_time{};
     pp.get("evolution.stop_time", stop_time);
