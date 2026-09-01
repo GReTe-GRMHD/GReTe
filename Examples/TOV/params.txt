@@ -72,7 +72,7 @@ evolution.sigma   = 0.1
 # ---- time stepping: a short stability smoke check (does the star sit
 # still and does con2prim survive its surface/atmosphere transition),
 # not a long-time oscillation study ----
-evolution.stop_time = 5.0
+evolution.stop_time = 1000.0
 evolution.max_steps = 100000
 amr.check_int       = -1
 amr.plot_int        = 5

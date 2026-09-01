@@ -152,8 +152,23 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
     // GRMHDSweepDirection.
     const bool use_afd = use_soton_afd || soton_afd_selected_by_params();
 
-    // Ghost cells the AFD path needs. Reading past the filled region would
-    // corrupt the RHS without an error, so abort instead.
+    // `grmhd.afd_force_minmod`: forces the AFD sweep to a 1st-order TVD
+    // MINMOD reconstruction instead of WENO(5,3), for diagnosing/bypassing
+    // AFD-specific instabilities. Read once here so it is in scope for, and
+    // captured by, the Pass 3 ParallelFor's [=] lambda.
+    bool force_minmod = false;
+    {
+        amrex::ParmParse pp("grmhd");
+        pp.query("afd_force_minmod", force_minmod);
+    }
+
+    // Ghost-width precondition for the AFD path.  This is a genuine
+    // precondition on the caller's grid setup, not a placeholder: reading past
+    // the filled ghost region would silently corrupt the RHS rather than fail.
+    // The numbers come from SotonAFDFluid.hpp's stencil-width note and from
+    // ComputeBFromA::curl's own reach.  Pass 1 evaluates curl(A) on the valid
+    // box and FillBoundary's the result, so the curl reach and the sweep reach
+    // are sequential: the state needs their max, not their sum.
     if (use_afd)
     {
         const int ng_state = state_mf.nGrow();
@@ -210,6 +225,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         const Box &bx = use_afd ? mfi.tilebox() : mfi.growntilebox(ng_fill);
         const Array4<const Real> &state  = state_mf.const_array(mfi);
         const Array4<Real> &prim         = prim_mf.array(mfi);
+        const Array4<const Real> &metric_arr = metric_mf.const_array(mfi);
 
         ParallelFor(bx,
                    [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
@@ -239,9 +255,13 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                            Ax_along_y[o + cS] = Acomp(c_Avecx, 1, o);
                        }
                        Real B_out[3];
+                       // The physical (undensitized) B^i. Pass 2 multiplies by
+                       // sqrt_det_gamma when it builds Bcons.
+                       const Real sg = sqrt_det_gamma(
+                           metric_at_cell(metric_arr, ix, iy, iz));
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
                                           Az_along_x, Ay_along_x, Ax_along_y,
-                                          dx, background, B_out);
+                                          dx, sg, background, B_out);
                        prim(ix, iy, iz, p_Bvecx) = B_out[0];
                        prim(ix, iy, iz, p_Bvecy) = B_out[1];
                        prim(ix, iy, iz, p_Bvecz) = B_out[2];
@@ -459,7 +479,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                         SotonAFDFluid::add_flux_divergence(
                             direction, dxv, prim_at, cons_at, pot_at,
                             bcached_at, metric_off_at, adiabatic_gamma,
-                            rhs_fluid, counters);
+                            force_minmod, rhs_fluid, counters);
                     }
                     else
                     {

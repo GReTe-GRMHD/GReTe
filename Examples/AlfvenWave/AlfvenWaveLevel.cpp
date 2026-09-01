@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void AlfvenWaveLevel::variableSetUp() { state_variable_set_up(); }
+void AlfvenWaveLevel::variableSetUp() { stateVariableSetUp(); }
 
 void AlfvenWaveLevel::ensure_aux_multifabs()
 {
@@ -161,9 +161,14 @@ void AlfvenWaveLevel::initData()
                            Ax_along_y[o + cS] = state(ix, iy + o, iz, c_Avecx);
                        }
                        Real B_out[3];
+                       // sqrt(det gamma) = chi^{-3/2} for CCZ4's unit-det
+                       // conformal metric; = 1 on this flat test, but pass
+                       // it so curl() yields the physical B^i on any metric.
+                       const Real chi = state(ix, iy, iz, c_chi);
+                       const Real sqrt_det_gamma = 1.0 / (chi * std::sqrt(chi));
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
                                           Az_along_x, Ay_along_x, Ax_along_y,
-                                          dx, background, B_out);
+                                          dx, sqrt_det_gamma, background, B_out);
                        prim(ix, iy, iz, p_Bvecx) = B_out[0];
                        prim(ix, iy, iz, p_Bvecy) = B_out[1];
                        prim(ix, iy, iz, p_Bvecz) = B_out[2];
@@ -228,11 +233,11 @@ void AlfvenWaveLevel::initData()
     }
 }
 
-void AlfvenWaveLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
+void AlfvenWaveLevel::specificEvalRHS(amrex::MultiFab &a_soln,
                                       amrex::MultiFab &a_rhs,
                                       const double /*a_time*/)
 {
-    BL_PROFILE("AlfvenWaveLevel::specific_eval_rhs");
+    BL_PROFILE("AlfvenWaveLevel::specificEvalRHS");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

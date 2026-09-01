@@ -8,8 +8,8 @@
 #ifndef ALFVENWAVELEVEL_HPP_
 #define ALFVENWAVELEVEL_HPP_
 
-#include "DefaultLevelBld.hpp"
-#include "GRAmrLevel.hpp"
+#include "DefaultLevelFactory.hpp"
+#include "GRAMRLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
@@ -19,17 +19,17 @@
 //! (planning/grteclyn_echo_alfven_wave_plan.md), wiring together
 //! Source/GRMHD's pieces. See that file's Level-class pattern discussion
 //! and planning/grete_grmhd_extension_plan.md sec. 3/9.
-class AlfvenWaveLevel : public GRAmrLevel
+class AlfvenWaveLevel : public GRAMRLevel
 {
-    friend class DefaultLevelBld<AlfvenWaveLevel>;
-    using GRAmrLevel::GRAmrLevel;
+    friend class DefaultLevelFactory<AlfvenWaveLevel>;
+    using GRAMRLevel::GRAMRLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,
@@ -40,8 +40,8 @@ class AlfvenWaveLevel : public GRAmrLevel
     //! planning/grete_grmhd_extension_plan.md sec. 3 and
     //! Source/GRMHD/GRHydroPrimVariables.hpp. Lazily (re)allocated to
     //! match the state MultiFab's BoxArray/DistributionMapping, since
-    //! GRAmrLevel's constructor (inherited via `using GRAmrLevel::
-    //! GRAmrLevel;` above) does not give this class a hook to allocate it
+    //! GRAMRLevel's constructor (inherited via `using GRAMRLevel::
+    //! GRAMRLevel;` above) does not give this class a hook to allocate it
     //! up front the way GRTeclyn's own state descriptor machinery does
     //! for the MoL-integrated `NUM_VARS` array.
     void ensure_aux_multifabs();

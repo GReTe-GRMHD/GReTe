@@ -5,50 +5,31 @@
  */
 
 // ===========================================================================
-//  Shared-face flux agreement and discrete conservation, for SotonAFDFluid::add_flux_divergence
+//  Two checks for SotonAFDFluid::add_flux_divergence:
 //
-//  Bit-for-bit shared-face flux agreement.  The numerical flux at face
-//       i+1/2 assembled by cell i (its high face) must be BIT-FOR-BIT identical
-//       to the same face assembled by cell i+1 (its low face).  Both owners run
-//       the identical code path on identical inputs, so any difference is a
-//       bug, and a tolerance would mask exactly the face-asymmetric correction
-//       the gate exists to detect.  Compared with memcmp on the raw doubles.
+//  Shared-face flux agreement: the numerical flux at face i+1/2 computed by
+//  cell i (its high face) must be bit-for-bit identical to the same face
+//  computed by cell i+1 (its low face). Compared with memcmp.
 //
-//  Discrete conservation (telescoping).  On a periodic manufactured state,
-//       with the geometric sources deliberately excluded (they are pointwise
-//       and are not part of the conservative difference),
-//           |sum_cells dU/dt| / sum_cells |dU/dt| < 1e-13
-//       for each of dens, scon_x, scon_y, scon_z, tau.
+//  Discrete conservation: on a periodic state, without the geometric sources,
+//       |sum_cells dU/dt| / sum_cells |dU/dt| < 1e-13
+//  for each of dens, scon_x, scon_y, scon_z, tau.
 //
-//  HOW the shared-face check IS OBTAINED WITHOUT touching SotonAFDFluid.hpp.
-//  `add_flux_divergence` returns only the flux difference, so the two face
-//  fluxes are not directly observable.  This file therefore carries
-//  `replica_face_fluxes`, a transcription of that routine's body that returns
-//  `Fnum_lo` and `Fnum_hi` instead of accumulating their difference, and gates
-//  it with an EQUIVALENCE LEMMA that is itself bit-for-bit:
+//  `add_flux_divergence` returns only the flux difference. To see the two
+//  face fluxes, `replica_face_fluxes` repeats its body and returns `Fnum_lo`
+//  and `Fnum_hi`. The test first checks, at every cell and direction, that
 //
-//      -(Fnum_hi - Fnum_lo)/h  ==  add_flux_divergence's rhs,   memcmp-equal,
+//      -(Fnum_hi - Fnum_lo)/h  ==  add_flux_divergence's rhs   (memcmp),
 //
-//  checked at every cell and every direction of the test grid before the shared-face check is
-//  evaluated.  The lemma is what transfers the shared-face check's conclusion from the replica
-//  to the shipped sweep: if the replica reproduces the sweep's output exactly
-//  on every cell, its internal face split is the sweep's face split.  If the
-//  lemma ever fails, the shared-face check's result is reported as invalid rather than as a pass.
+//  so the replica's faces are those of the sweep. If this fails, the
+//  shared-face result is reported as invalid.
 //
-//  VACUITY GUARDS (mandatory, plan sec. 5.9.2 T1/T2 in spirit):
-//    * sum|dU/dt| must be non-trivial, or the conservation check's ratio is 0/0 and every
-//      configuration "passes";
-//    * the manufactured state must be genuinely non-uniform, with B != 0,
-//      v != 0 and a varying metric, or blocks (2)/(4) and the face-metric
-//      interpolation are silently untested;
-//    * the correction-drop counters must be zero over the whole grid, if the
-//      eq. (14) correction were dropped everywhere, the conservation check would pass trivially by
-//      testing the uncorrected scheme.
+//  The test also checks that it is not trivial: sum|dU/dt| is non-zero, the
+//  state is non-uniform with B != 0, v != 0 and a varying metric, and no
+//  eq. (14) correction was dropped (LU rejected, non-finite G).
 //
-//  No AMReX build is required: the sweep is a pure stencil function of four
-//  accessors, so the "grid" here is a plain periodic array and the AMReX
-//  stand-ins under Tests/GRMHD/stub_amrex/ suffice.  these checks are properties
-//  of the stencil, not of AMReX's box machinery.
+//  No AMReX build is needed: the grid is a plain periodic array and
+//  Tests/GRMHD/stub_amrex/ provides the few AMReX names used.
 // ===========================================================================
 
 #include <AMReX_REAL.H>
@@ -134,8 +115,8 @@ static Real Psi(Real x, Real y, Real z)
 
 //! B = curl(A), analytically, so the magnetic field is genuinely non-zero and
 //! consistent in the continuum with the A that drives the block-(2) coupling.
-//! (Exact consistency with the discrete curl is not required by these checks,
-//! neither gate depends on the state solving anything, but a B unrelated to
+//! (Exact consistency with the discrete curl is not required by either check;
+//! neither check depends on the state solving anything, but a B unrelated to
 //! A would make the vacuity guard weaker than it looks.)
 static void Bvec(Real x, Real y, Real z, Real B[3])
 {
@@ -336,8 +317,9 @@ static void
 replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
                     BCachedAccessor bcached_at, MetricAccessor metric_at,
-                    Real adiabatic_gamma, Real Fnum_lo_out[5],
-                    Real Fnum_hi_out[5], TF::SotonAFDDropCounters *counters)
+                    Real adiabatic_gamma, bool force_minmod,
+                    Real Fnum_lo_out[5], Real Fnum_hi_out[5],
+                    TF::SotonAFDDropCounters *counters)
 {
     constexpr int n_prim   = SotonAFDFluid::n_prim;
     constexpr int n_metric = SotonAFDFluid::n_metric;
@@ -359,8 +341,12 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
         for (int comp = 0; comp < n_prim; ++comp)
         {
             Real dq0_unused = 0.0;
-            AFDAO5::weno_recon_o5(&stencil[comp][2], h, &qL[grp][comp],
-                                  &qR[grp][comp], &dq0_unused);
+            if (force_minmod)
+                AFDAO5::minmod_recon_o2(&stencil[comp][2], h, &qL[grp][comp],
+                                        &qR[grp][comp], &dq0_unused);
+            else
+                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &qL[grp][comp],
+                                      &qR[grp][comp], &dq0_unused);
         }
     }
 
@@ -414,8 +400,12 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < 5; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dU_H[comp]);
+                if (force_minmod)
+                    AFDAO5::minmod_recon_o2(&stencil[comp][2], h, &a, &b,
+                                            &d.dU_H[comp]);
+                else
+                    AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
+                                          &d.dU_H[comp]);
             }
         }
 
@@ -432,8 +422,12 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < 4; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dU_A[comp]);
+                if (force_minmod)
+                    AFDAO5::minmod_recon_o2(&stencil[comp][2], h, &a, &b,
+                                            &d.dU_A[comp]);
+                else
+                    AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
+                                          &d.dU_A[comp]);
             }
         }
 
@@ -448,7 +442,12 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int k = 0; k < 3; ++k)
             {
                 Real a = 0.0, bb = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &bb, &d.dB[k]);
+                if (force_minmod)
+                    AFDAO5::minmod_recon_o2(&stencil[k][2], h, &a, &bb,
+                                            &d.dB[k]);
+                else
+                    AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &bb,
+                                          &d.dB[k]);
             }
         }
 
@@ -466,8 +465,12 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < n_metric; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dg[comp]);
+                if (force_minmod)
+                    AFDAO5::minmod_recon_o2(&stencil[comp][2], h, &a, &b,
+                                            &d.dg[comp]);
+                else
+                    AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
+                                          &d.dg[comp]);
             }
         }
 
@@ -485,19 +488,91 @@ replica_face_fluxes(int direction, const Real dx[3], PrimAccessor prim_at,
     Real *const F_hi   = reinterpret_cast<Real *>(&Fstar_hi);
     for (int row = 0; row < 5; ++row)
     {
-        Real ddf_pos[2];
-        Real ddf_neg[2];
-        AFDAO5::weno_bz_o5(&Gmesh[row][2], h, ddf_pos);
-        AFDAO5::weno_bz_o5(&Gmesh[row][1], h, ddf_neg);
-
-        const Real corr_pos = AFDAO5::correction_c0 * h2 * ddf_pos[0] +
-                              AFDAO5::correction_c1 * h4 * ddf_pos[1];
-        const Real corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
-                              AFDAO5::correction_c1 * h4 * ddf_neg[1];
-
+        Real corr_pos = 0.0, corr_neg = 0.0;
+        if (!force_minmod)
+        {
+            Real ddf_pos[2], ddf_neg[2];
+            AFDAO5::weno_bz_o5(&Gmesh[row][2], h, ddf_pos);
+            AFDAO5::weno_bz_o5(&Gmesh[row][1], h, ddf_neg);
+            corr_pos = AFDAO5::correction_c0 * h2 * ddf_pos[0] +
+                       AFDAO5::correction_c1 * h4 * ddf_pos[1];
+            corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
+                       AFDAO5::correction_c1 * h4 * ddf_neg[1];
+        }
         Fnum_hi_out[row] = F_hi[row] + corr_pos;
         Fnum_lo_out[row] = F_lo[row] + corr_neg;
     }
+}
+
+// ===========================================================================
+//  force_minmod = true must still be a flux difference (conservative):
+//  summing rhs over a run of adjacent cells telescopes at the interior
+//  faces just like the force_minmod = false path.  This is a minimal
+//  finiteness/sanity check on the new branch, not a re-run of the full
+//  equivalence lemma above.
+// ===========================================================================
+static void check_force_minmod_conservative()
+{
+    std::printf("\nFORCE_MINMOD sanity check (finite, still a flux "
+                "difference, AND actually different from the AO(5,3) "
+                "path)\n");
+
+    const Real dx[3] = {Grid::h, Grid::h, Grid::h};
+    const Real gam   = Manufactured::gamma_law;
+
+    Real rhs_sum_minmod[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    Real rhs_sum_weno[5]   = {0.0, 0.0, 0.0, 0.0, 0.0};
+    for (int c = -1; c <= 1; ++c)
+    {
+        MAKE_ACCESSORS(c, 0, 0, 0);
+
+        Real rhs_minmod[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+        TF::SotonAFDDropCounters ctr_minmod{0, 0};
+        SotonAFDFluid::add_flux_divergence(
+            0, dx, acc_prim, acc_cons, acc_pot, acc_bcached, acc_metric, gam,
+            /*force_minmod=*/true, rhs_minmod, &ctr_minmod);
+
+        Real rhs_weno[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+        TF::SotonAFDDropCounters ctr_weno{0, 0};
+        SotonAFDFluid::add_flux_divergence(
+            0, dx, acc_prim, acc_cons, acc_pot, acc_bcached, acc_metric, gam,
+            /*force_minmod=*/false, rhs_weno, &ctr_weno);
+
+        for (int r = 0; r < 5; ++r)
+        {
+            rhs_sum_minmod[r] += rhs_minmod[r];
+            rhs_sum_weno[r] += rhs_weno[r];
+        }
+    }
+    // Interior faces telescope; ends don't, so just assert finiteness here
+    // (the eq. (14) correction is skipped entirely when force_minmod, so
+    // there is nothing for the correction-drop paths to drop).
+    for (int r = 0; r < 5; ++r)
+    {
+        check(std::isfinite(rhs_sum_minmod[r]), "force_minmod rhs finite");
+        check(std::isfinite(rhs_sum_weno[r]), "!force_minmod rhs finite");
+    }
+
+    // The two paths use a different reconstruction kernel (minmod2 vs.
+    // weno_recon_o5) AND force_minmod=true additionally drops the eq.(14)
+    // correction, so on this smooth, non-trivial manufactured state the two
+    // results must differ in at least one component, by far more than
+    // rounding noise. This is what actually catches a silently no-op'd
+    // `force_minmod` (e.g. `recon_dispatch` always calling `weno_recon_o5`,
+    // or the `if (!force_minmod)` correction guard being dropped): in that
+    // failure mode rhs_sum_minmod and rhs_sum_weno would be identical and
+    // this check would fail.
+    Real max_abs_diff = 0.0;
+    for (int r = 0; r < 5; ++r)
+        max_abs_diff =
+            std::fmax(max_abs_diff, std::fabs(rhs_sum_minmod[r] -
+                                              rhs_sum_weno[r]));
+    std::printf("  max|rhs_sum(force_minmod) - rhs_sum(!force_minmod)| = "
+                "%.6e\n",
+                max_abs_diff);
+    check(max_abs_diff > 1.0e-6,
+          "force_minmod=true measurably changes the result vs. false "
+          "(kernel swap + eq.(14) skip actually took effect)");
 }
 
 // ===========================================================================
@@ -583,47 +658,59 @@ static void equivalence_lemma_and_shared_face_check(unsigned long long &lu_drops
     TF::SotonAFDDropCounters ctr_replica{0, 0};
     int lemma_mismatches = 0;
 
-    for (int dir = 0; dir < 3; ++dir)
-        for (int k = 0; k < Grid::N; ++k)
-            for (int j = 0; j < Grid::N; ++j)
-                for (int i = 0; i < Grid::N; ++i)
-                {
-                    MAKE_ACCESSORS(i, j, k, dir);
+    for (bool fm : {false, true})
+        for (int dir = 0; dir < 3; ++dir)
+            for (int k = 0; k < Grid::N; ++k)
+                for (int j = 0; j < Grid::N; ++j)
+                    for (int i = 0; i < Grid::N; ++i)
+                    {
+                        MAKE_ACCESSORS(i, j, k, dir);
 
-                    Real rhs[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
-                    SotonAFDFluid::add_flux_divergence(
-                        dir, dx, acc_prim, acc_cons, acc_pot, acc_bcached,
-                        acc_metric, gam, rhs, &ctr_sweep);
+                        Real rhs[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+                        SotonAFDFluid::add_flux_divergence(
+                            dir, dx, acc_prim, acc_cons, acc_pot, acc_bcached,
+                            acc_metric, gam, fm, rhs, &ctr_sweep);
 
-                    Real Flo[5], Fhi[5];
-                    replica_face_fluxes(dir, dx, acc_prim, acc_cons, acc_pot,
-                                        acc_bcached, acc_metric, gam, Flo, Fhi,
-                                        &ctr_replica);
+                        Real Flo[5], Fhi[5];
+                        replica_face_fluxes(dir, dx, acc_prim, acc_cons,
+                                            acc_pot, acc_bcached, acc_metric,
+                                            gam, fm, Flo, Fhi, &ctr_replica);
 
-                    // `0.0 +` is not cosmetic: the sweep accumulates into a
-                    // zero-initialised rhs with `+=`, and 0.0 + (-0.0) is
-                    // +0.0, which differs BIT-wise from -0.0.  Reproducing the
-                    // accumulation makes the lemma a memcmp, not a near-memcmp.
-                    Real rhs_from_faces[5];
-                    for (int row = 0; row < 5; ++row)
-                        rhs_from_faces[row] =
-                            0.0 + -(Fhi[row] - Flo[row]) / dx[dir];
+                        // `0.0 +` is not cosmetic: the sweep accumulates into
+                        // a zero-initialised rhs with `+=`, and 0.0 + (-0.0)
+                        // is +0.0, which differs BIT-wise from -0.0.
+                        // Reproducing the accumulation makes the lemma a
+                        // memcmp, not a near-memcmp.
+                        Real rhs_from_faces[5];
+                        for (int row = 0; row < 5; ++row)
+                            rhs_from_faces[row] =
+                                0.0 + -(Fhi[row] - Flo[row]) / dx[dir];
 
-                    if (std::memcmp(rhs, rhs_from_faces, 5 * sizeof(Real)) != 0)
-                        ++lemma_mismatches;
+                        if (std::memcmp(rhs, rhs_from_faces,
+                                        5 * sizeof(Real)) != 0)
+                            ++lemma_mismatches;
 
-                    const size_t b = face_index(dir, Grid::cell(i, j, k));
-                    std::memcpy(&g_face_lo[b], Flo, 5 * sizeof(Real));
-                    std::memcpy(&g_face_hi[b], Fhi, 5 * sizeof(Real));
-                }
+                        // The shared-face check below only needs the
+                        // force_minmod = false face fluxes; that is the
+                        // check's own scope; force_minmod = true is exercised
+                        // here purely for the replica-lemma equality above.
+                        if (!fm)
+                        {
+                            const size_t b =
+                                face_index(dir, Grid::cell(i, j, k));
+                            std::memcpy(&g_face_lo[b], Flo, 5 * sizeof(Real));
+                            std::memcpy(&g_face_hi[b], Fhi, 5 * sizeof(Real));
+                        }
+                    }
 
     std::printf("  lemma: %d mismatching cells out of %zu (cells x "
-                "directions)\n",
-                lemma_mismatches, 3 * ncell);
+                "directions x force_minmod in {false, true})\n",
+                lemma_mismatches, 2 * 3 * ncell);
     check(lemma_mismatches == 0,
-          "replica reproduces add_flux_divergence bit-for-bit (lemma)");
+          "replica reproduces add_flux_divergence bit-for-bit (lemma, "
+          "force_minmod = false and true)");
 
-    // ---- the shared-face check proper -------------------------------------------------------
+    // ---- shared-face check proper -----------------------------------------
     int face_mismatches = 0;
     size_t faces_checked   = 0;
     for (int dir = 0; dir < 3; ++dir)
@@ -643,13 +730,13 @@ static void equivalence_lemma_and_shared_face_check(unsigned long long &lu_drops
                         ++face_mismatches;
                 }
 
-    std::printf("  the shared-face check: %d mismatching faces out of %zu, memcmp on the raw "
+    std::printf("  shared faces: %d mismatching out of %zu, memcmp on the raw "
                 "doubles\n",
                 face_mismatches, faces_checked);
     check(lemma_mismatches == 0 && face_mismatches == 0,
           "shared-face flux agreement, BIT-FOR-BIT");
     if (lemma_mismatches != 0)
-        std::printf("  *** the shared-face check's result is INVALID: the replica no longer "
+        std::printf("  *** The shared-face result is INVALID: the replica no longer "
                     "matches the shipped sweep. ***\n");
 
     lu_drops = ctr_sweep.lu_drops;
@@ -660,7 +747,7 @@ static void equivalence_lemma_and_shared_face_check(unsigned long long &lu_drops
 }
 
 // ===========================================================================
-//  the conservation check
+//  Discrete conservation
 // ===========================================================================
 //! Kahan compensated summation, so the measured residual reflects the SCHEME's
 //! telescoping rather than the accumulation order of 12288 terms.
@@ -678,7 +765,7 @@ struct Kahan
 
 static void conservation_check(unsigned long long &lu_drops, unsigned long long &nf_drops)
 {
-    std::printf("\nCONSERVATION -- discrete conservation on the periodic grid "
+    std::printf("\nDISCRETE CONSERVATION on the periodic grid "
                 "(sources excluded)\n");
 
     const Real dx[3] = {Grid::h, Grid::h, Grid::h};
@@ -699,7 +786,9 @@ static void conservation_check(unsigned long long &lu_drops, unsigned long long 
                     SotonAFDFluid::add_flux_divergence(dir, dx, acc_prim,
                                                        acc_cons, acc_pot,
                                                        acc_bcached, acc_metric,
-                                                       gam, rhs, &ctr);
+                                                       gam,
+                                                       /*force_minmod=*/false,
+                                                       rhs, &ctr);
                 }
                 for (int row = 0; row < 5; ++row)
                 {
@@ -722,9 +811,9 @@ static void conservation_check(unsigned long long &lu_drops, unsigned long long 
                     names[row], std::fabs(s), a, ratio);
         char what[128];
         std::snprintf(what, sizeof(what),
-                      "the conservation check vacuity: sum|dU/dt| non-trivial for %s", names[row]);
+                      "conservation vacuity: sum|dU/dt| non-trivial for %s", names[row]);
         check(nontrivial, what);
-        std::snprintf(what, sizeof(what), "the conservation check telescoping < 1e-13 for %s",
+        std::snprintf(what, sizeof(what), "telescoping < 1e-13 for %s",
                       names[row]);
         check(ratio < 1.0e-13, what);
     }
@@ -745,9 +834,10 @@ int main()
     unsigned long long lu = 0, nf = 0;
     equivalence_lemma_and_shared_face_check(lu, nf);
     conservation_check(lu, nf);
+    check_force_minmod_conservative();
 
-    std::printf("\nDROP COUNTERS over the whole run: LU-rejected (P3) = %llu, "
-                "non-finite (P2) = %llu\n",
+    std::printf("\nDROP COUNTERS over the whole run: LU-rejected = %llu, "
+                "non-finite = %llu\n",
                 lu, nf);
     check(lu == 0 && nf == 0,
           "vacuity: the eq. (14) correction was NEVER dropped on this smooth "
@@ -758,6 +848,6 @@ int main()
         std::fprintf(stderr, "\n%d CHECK(S) FAILED\n", g_failures);
         return 1;
     }
-    std::printf("\nALL CONSERVATION CHECKS PASSED (these checks)\n");
+    std::printf("\nALL CONSERVATION CHECKS PASSED\n");
     return 0;
 }
