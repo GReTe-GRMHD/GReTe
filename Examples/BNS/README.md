@@ -1,8 +1,13 @@
-# Examples/BNS: Phase 1, LORENE Bin_NS Initial-Data Reader
+# Examples/BNS: LORENE Bin_NS BNS, Phase 1 reader + Phase 2 Cowling run
 
 ## Status
 
-Phase 1 (LORENE Bin_NS initial-data reader) implemented and tested. No runnable example yet; see the staged design doc at `docs/specs/2026-08-31-bns-gallery-run-staged-design.md`.
+- **Phase 1** (LORENE Bin_NS initial-data reader): implemented and tested.
+- **Phase 2** (Cowling BNS + poloidal seed field): implemented and runnable (see [Phase 2) Cowling BNS + seed field](#phase-2--cowling-bns--seed-field-implemented)
+  below. Runnable parameter file: `params_bns_cowling.txt`.
+
+Staged design doc: `docs/specs/2026-08-31-bns-gallery-run-staged-design.md`
+and `docs/specs/2026-09-01-bns-seed-magnetic-field-port-design.md`.
 
 ## Layout
 

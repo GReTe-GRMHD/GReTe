@@ -30,13 +30,13 @@ tov_Gamma      = 2.0
 tov_rho_atmo   = 1.0e-7
 
 # ---- poloidal seed field (Ciolfi+2017 / AsterX magTOV defaults for
-# press_cut, Avec_kappa, see TOVInitialData.hpp's derivation). tov_Ab
-# is a magnitude guess to be checked (and, if needed, retuned) against
-# the actually-measured max|B| once run, see README.md's "Built and
-# run for real" section for the observed value. ----
-tov_Ab         = 1.0e5
-tov_press_cut  = 0.04
-tov_Avec_kappa = 2.0
+# press_cut, Avec_kappa; see TOVInitialData.hpp's derivation).
+# seed_field.A_b is a magnitude guess, not a targeted plasma beta.
+# These keys are shared with Examples/BNS via
+# Source/GRMHD/SeedMagneticField.hpp. ----
+seed_field.A_b        = 1.0e5
+seed_field.P_cut_frac = 0.04
+seed_field.n_s        = 2.0
 
 # ---- con2prim (RePrimAnd) ----
 con2prim_gamma_ideal = 2.0
