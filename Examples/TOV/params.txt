@@ -1,0 +1,81 @@
+# A single static (non-rotating) TOV neutron star, fixed (Cowling)
+# spacetime. Genuine TOV
+# initial data (see TOVSolver.hpp): the TOV ODEs are integrated from
+# scratch in Schwarzschild (areal) radial coordinate, remapped to
+# isotropic (conformally flat) coordinates via the standard companion
+# ODE, and matched to the exact exterior Schwarzschild-isotropic
+# solution at the surface; no shortcuts, no pre-baked profile.
+#
+# EOS: the "gallery" Gamma=2, K=100, rho_c=1.28e-3 polytrope (code units
+# G=c=Msun=1), the same benchmark family the Einstein Toolkit TOV
+# gallery (https://einsteintoolkit.org/gallery/ns/index.html,
+# tov_gallery_polytrop.par) and the wider literature use.
+# Tests/GRMHD/run_tov_solver_test.sh reports the resulting model:
+#   M ~ 1.400 Msun, R_areal ~ 9.585 code units (~14.15 km), 2M/R ~ 0.292,
+# squarely in the range this exact benchmark is known for.
+
+tov_rho_center = 1.28e-3
+tov_K          = 100.0
+tov_Gamma      = 2.0
+# Must match con2prim_rho_atmo below (the initial data's exterior floor
+# has to be a density con2prim itself treats as atmosphere). 1e-7 was
+# chosen empirically: 1e-10/1e-13 (an 7-8 order-of-magnitude density
+# contrast from the centre, resolved over only ~1-2 cells at this
+# 48^3/dx~0.83 resolution near the steep TOV surface) made AFD-WENO's
+# reconstruction produce non-finite fluxes and con2prim recovery
+# failures within the first RHS evaluation; 1e-7 (4-5 orders of
+# magnitude) is stable over 30+ steps with zero con2prim/NaN/Inf
+# warnings at this resolution; a higher-resolution or AMR run may
+# tolerate a lower (more physical) floor.
+tov_rho_atmo   = 1.0e-7
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 2.0
+con2prim_rho_atmo    = 1.0e-7
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: isolated star at the domain centre, R_isotropic ~ 8.12,
+# so a 40^3 box with the star centred gives ~2.5x the stellar radius of
+# buffer to the (non-periodic) outer boundary. Low resolution
+# (48^3, dx ~ 0.83, ~10 cells across R_isotropic), a smoke/stability
+# check, not a converged run; see README.md. ----
+amr.n_cell           = 48 48 48
+amr.max_level        = 0
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 40.0 40.0 40.0
+geometry.is_periodic = 0 0 0
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+
+# ---- fixed (Cowling) spacetime: isolates the fluid scheme on the
+# star's own exact static background ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1 means
+# the CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: a short stability smoke check (does the star sit
+# still and does con2prim survive its surface/atmosphere transition),
+# not a long-time oscillation study ----
+evolution.stop_time = 5.0
+evolution.max_steps = 100000
+amr.check_int       = -1
+amr.plot_int        = 5
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
+grmhd.use_soton_afd = 1
