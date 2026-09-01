@@ -1,0 +1,53 @@
+# Parameter file for the CP Alfven-wave GRMHD test
+# (planning/grteclyn_echo_alfven_wave_plan.md).
+#
+# Note: this parameter file has not been run against a built GReTe
+# executable (see Source/GRMHD/README.md / Examples/AlfvenWave/README.md
+# for the current build/verification status), parameter names are
+# believed correct against GRTeclyn's own conventions but are unverified.
+
+# ---- Alfven wave physics (normalized: rho0=p0=B0=eta=1, per the ECHO
+# paper sec. 4.1) ----
+alfven_rho0 = 1.0
+alfven_p0 = 1.0
+alfven_B0 = 1.0
+alfven_eta = 1.0
+alfven_adiab_gamma = 1.333333333333
+alfven_k = 1
+alfven_diagonal_2d = 0   # only the 1-D case is implemented, see
+                        # AlfvenWaveInitialData.hpp
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_rho_atmo = 1.0e-10
+con2prim_rho_strict = 1.0e-5
+con2prim_z_lim = 100.0
+con2prim_b_lim = 100.0
+con2prim_acc = 1.0e-8
+con2prim_max_iter = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: 1-D periodic box of length 2*pi along x, per
+# planning/grteclyn_echo_alfven_wave_plan.md sec. 5 ----
+n_cell = 32 4 4
+max_level = 0
+ref_ratio = 2
+prob_lo = 0.0 0.0 0.0
+prob_hi = 6.283185307 0.785398163 0.785398163
+is_periodic = 1 1 1
+
+# ---- CCZ4/gauge parameters (irrelevant here since the metric should
+# stay flat; left at GRTeclyn defaults) ----
+formulation = 0
+kappa1 = 0.1
+kappa2 = 0.0
+kappa3 = 1.0
+covariantZ4 = 1
+sigma = 0.1
+
+# ---- time stepping ----
+stop_time = 6.5
+max_steps = 100000
+checkpoint_interval = -1
+plot_interval = 10

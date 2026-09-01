@@ -1,0 +1,174 @@
+// Step 1 of the Alfven-wave debugging plan: does RePrimAnd recover the
+// Alfven-wave initial data exactly at t = 0?
+//
+// Drives GRHydroCon2Prim (the real wrapper, not a re-implementation) through
+// to_conserved -> recover on the exact primitive state
+// Examples/AlfvenWave/AlfvenWaveInitialData.hpp writes, with the exact
+// con2prim parameters from Examples/AlfvenWave/params.txt, on the flat
+// Minkowski metric that initial data also sets.
+//
+// If this passes, the initial data and RePrimAnd are both clean and the
+// con2prim failures seen in the live run come from a state that the
+// evolution corrupts later. If it fails, the cause is here.
+//
+// Build and run:  Tests/GRMHD/run_con2prim_roundtrip_test.sh
+
+#include "GRHydroCon2Prim.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+using amrex::Real;
+
+static int failures = 0;
+
+static void check_close(const std::string &what, Real got, Real want, Real tol)
+{
+    const Real scale = std::fmax(1.0, std::fmax(std::fabs(got),
+                                                std::fabs(want)));
+    if (!(std::fabs(got - want) <= tol * scale))
+    {
+        std::printf("  FAIL %-26s got %+.17g want %+.17g  (rel %.3g)\n",
+                    what.c_str(), got, want,
+                    std::fabs(got - want) / scale);
+        ++failures;
+    }
+}
+
+// The parameters in Examples/AlfvenWave/params.txt.
+static constexpr Real rho0        = 1.0;
+static constexpr Real p0          = 1.0;
+static constexpr Real B0          = 1.0;
+static constexpr Real eta         = 1.0;
+static constexpr Real adiab_gamma = 1.333333333333;
+static constexpr int  kwave       = 1;
+
+//! v_A^2, transcribed from AlfvenWaveInitialData's constructor.
+static Real alfven_vA2()
+{
+    const Real h     = 1.0 + adiab_gamma / (adiab_gamma - 1.0) * p0 / rho0;
+    const Real rhoh  = rho0 * h;
+    const Real denom = rhoh + B0 * B0 * (1.0 + eta * eta);
+    const Real ratio = 2.0 * eta * B0 * B0 / denom;
+    const Real disc  = 1.0 - ratio * ratio;
+    return (B0 * B0 / denom) / (0.5 * (1.0 + std::sqrt(disc)));
+}
+
+//! The primitive state at coordinate x, transcribed from
+//! AlfvenWaveInitialData::operator().
+static GRMHDPrimState alfven_prim_at(Real x)
+{
+    const Real vA = std::sqrt(alfven_vA2());
+    const Real kx = kwave * x;
+
+    GRMHDPrimState p{};
+    p.rho   = rho0;
+    p.press = p0;
+    p.eps   = p0 / (rho0 * (adiab_gamma - 1.0));
+    p.Bx    = B0;
+    p.By    = eta * B0 * std::cos(kx);
+    p.Bz    = eta * B0 * std::sin(kx);
+    p.velx  = 0.0;
+    p.vely  = -vA * p.By / B0;
+    p.velz  = -vA * p.Bz / B0;
+    return p;
+}
+
+static GRMetricState flat_metric()
+{
+    GRMetricState g{};
+    g.alpha = 1.0;
+    g.gxx = g.gyy = g.gzz = 1.0;
+    return g;
+}
+
+int main()
+{
+    std::printf("con2prim round-trip on the Alfven-wave initial data\n\n");
+
+    GRHydroCon2Prim::Params params{};
+    params.gamma_ideal = adiab_gamma;
+    params.rho_atmo    = 1.0e-10;
+    params.rho_strict  = 1.0e-5;
+    params.z_lim       = 100.0;
+    params.b_lim       = 100.0;
+    params.acc         = 1.0e-8;
+    params.max_iter    = 100;
+
+    const GRHydroCon2Prim c2p(params);
+    const GRMetricState g = flat_metric();
+
+    std::printf("v_A     = %.17g\n", std::sqrt(alfven_vA2()));
+    {
+        const GRMHDPrimState p = alfven_prim_at(0.0);
+        const Real v2 = p.velx * p.velx + p.vely * p.vely + p.velz * p.velz;
+        std::printf("v^2     = %.17g  (W = %.17g)\n", v2,
+                    1.0 / std::sqrt(1.0 - v2));
+        std::printf("eps     = %.17g\n", p.eps);
+        std::printf("b^2/rho = %.17g\n\n",
+                    (p.Bx * p.Bx + p.By * p.By + p.Bz * p.Bz) / p.rho);
+    }
+
+    // The 32 cell centres of the x-grid in params.txt: n_cell = 32 over
+    // prob_extent 2*pi, cell-centred.
+    const int n_cell = 32;
+    const Real dx    = 6.283185307 / n_cell;
+
+    int n_failed_recover = 0;
+    for (int i = 0; i < n_cell; ++i)
+    {
+        const Real x           = (i + 0.5) * dx;
+        const GRMHDPrimState p = alfven_prim_at(x);
+
+        GRMHDConsState cons{};
+        Real Bcons[3] = {0.0, 0.0, 0.0};
+        c2p.to_conserved(p, g, cons, Bcons);
+
+        // Seed the Newton iteration with the exact answer, the friendliest
+        // possible case. If recovery fails even from here, the conserved
+        // state itself is inconsistent.
+        GRMHDPrimState out{};
+        const bool ok = c2p.recover(cons, Bcons, g, p, out);
+
+        if (!ok)
+        {
+            ++n_failed_recover;
+            if (n_failed_recover <= 3)
+            {
+                std::printf("  recover() FAILED at i=%d x=%.6f "
+                            "(dens=%.6g tau=%.6g scon=%.6g,%.6g,%.6g)\n",
+                            i, x, cons.dens, cons.tau, cons.sconx, cons.scony,
+                            cons.sconz);
+            }
+            ++failures;
+            continue;
+        }
+
+        const std::string at = " @i=" + std::to_string(i);
+        // acc = 1e-8, so demand a little looser than that.
+        const Real tol = 1.0e-7;
+        check_close("rho" + at, out.rho, p.rho, tol);
+        check_close("press" + at, out.press, p.press, tol);
+        check_close("eps" + at, out.eps, p.eps, tol);
+        check_close("velx" + at, out.velx, p.velx, tol);
+        check_close("vely" + at, out.vely, p.vely, tol);
+        check_close("velz" + at, out.velz, p.velz, tol);
+        check_close("Bx" + at, out.Bx, p.Bx, tol);
+        check_close("By" + at, out.By, p.By, tol);
+        check_close("Bz" + at, out.Bz, p.Bz, tol);
+    }
+
+    if (n_failed_recover > 0)
+    {
+        std::printf("\n%d of %d points failed recover().\n", n_failed_recover,
+                    n_cell);
+    }
+    if (failures == 0)
+    {
+        std::printf("\nRound-trip exact at all %d points.\n", n_cell);
+        return 0;
+    }
+    std::printf("\n%d check(s) FAILED.\n", failures);
+    return 1;
+}
