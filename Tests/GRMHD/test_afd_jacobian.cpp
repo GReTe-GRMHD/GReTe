@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 // ===========================================================================
 // Checks Source/GRMHD/SotonAFDJacobian.hpp block by block against
 // independent finite-difference references.  The rest of the AFD path relies
@@ -309,6 +315,7 @@ static void curl_of(const AStencil &s, Real dx, Real B[3])
     ComputeBFromA::curl(/*Az_along_y*/ s.a[1][2], /*Ay_along_z*/ s.a[2][1],
                         /*Ax_along_z*/ s.a[2][0], /*Az_along_x*/ s.a[0][2],
                         /*Ay_along_x*/ s.a[0][1], /*Ax_along_y*/ s.a[1][0], dx,
+                        /*sqrt_det_gamma=*/1.0,
                         // Zero background: this test probes dB/dA, and a
                         // uniform background field contributes nothing to
                         // any derivative with respect to A.

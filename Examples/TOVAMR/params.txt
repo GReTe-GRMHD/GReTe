@@ -37,6 +37,8 @@ amr.n_cell           = 32 32 32
 amr.max_level        = 2
 amr.blocking_factor  = 8
 amr.n_proper         = 2
+amr.verbose = 1
+
 evolution.num_ghosts = 5
 geometry.prob_extent = 40.0 40.0 40.0
 geometry.is_periodic = 0 0 0
@@ -46,8 +48,10 @@ boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_B
 # regridding every coarse step on level 0; both left at GRTeclyn's
 # defaults (BaseParameterChecker.hpp).
 
-# ---- fixed (Cowling) spacetime: this milestone isolates AMR
-# regridding + the fluid scheme, same as ../TOV/ ----
+#amr.regrid_int = -1
+amr.use_efficient_regrid = 1
+# ---- fixed (Cowling) spacetime: isolates AMR regridding and the fluid
+# scheme, same as ../TOV/ ----
 fixed_spacetime = 1
 
 # ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1) ----

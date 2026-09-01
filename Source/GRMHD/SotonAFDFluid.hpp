@@ -141,13 +141,31 @@ curl_of_dA(const Real dA[3][3][SotonAFDJacobian::curl_stencil_n],
 //! (`d_i B` now differentiates along the swept direction only, like `d_i U_H`).
 //! `counters` may be null; when non-null it receives the correction-drop
 //! counts.
+//! `force_minmod`: when true, every reconstruction site uses
+//! `AFDAO5::minmod_recon_o2` (2nd-order TVD) instead of `weno_recon_o5`, and
+//! the eq. (14) flux correction (Steps 6-8) is skipped entirely (treated as
+//! zero). `force_minmod == false` reproduces the original AO(5,3) behaviour
+//! exactly, bit-for-bit.
+
+//! Dispatch: MINMOD when `force`, else the AO(5,3) reconstruction. Same
+//! (q, dx, qL, qR, dq0) contract for both.
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+recon_dispatch(bool force, const Real *q, Real dx, Real *qL, Real *qR,
+               Real *dq0)
+{
+    if (force)
+        AFDAO5::minmod_recon_o2(q, dx, qL, qR, dq0);
+    else
+        AFDAO5::weno_recon_o5(q, dx, qL, qR, dq0);
+}
+
 template <class PrimAccessor, class ConsAccessor, class PotAccessor,
           class BCachedAccessor, class MetricAccessor>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
                     BCachedAccessor bcached_at, MetricAccessor metric_at,
-                    Real adiabatic_gamma, Real rhs_out[5],
+                    Real adiabatic_gamma, bool force_minmod, Real rhs_out[5],
                     SotonAFDDropCounters *counters)
 {
     AMREX_ASSERT(direction >= 0 && direction < 3); // admissibility
@@ -178,8 +196,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
         for (int comp = 0; comp < n_prim; ++comp)
         {
             Real dq0_unused = 0.0;
-            AFDAO5::weno_recon_o5(&stencil[comp][2], h, &qL[grp][comp],
-                                  &qR[grp][comp], &dq0_unused);
+            recon_dispatch(force_minmod, &stencil[comp][2], h, &qL[grp][comp],
+                           &qR[grp][comp], &dq0_unused);
         }
     }
 
@@ -250,8 +268,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < 5; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dU_H[comp]);
+                recon_dispatch(force_minmod, &stencil[comp][2], h, &a, &b,
+                               &d.dU_H[comp]);
             }
         }
 
@@ -269,8 +287,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < 4; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dU_A[comp]);
+                recon_dispatch(force_minmod, &stencil[comp][2], h, &a, &b,
+                               &d.dU_A[comp]);
             }
         }
 
@@ -292,7 +310,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int k = 0; k < 3; ++k)
             {
                 Real a = 0.0, bb = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[k][2], h, &a, &bb, &d.dB[k]);
+                recon_dispatch(force_minmod, &stencil[k][2], h, &a, &bb,
+                               &d.dB[k]);
             }
         }
 
@@ -309,8 +328,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             for (int comp = 0; comp < n_metric; ++comp)
             {
                 Real a = 0.0, b = 0.0;
-                AFDAO5::weno_recon_o5(&stencil[comp][2], h, &a, &b,
-                                      &d.dg[comp]);
+                recon_dispatch(force_minmod, &stencil[comp][2], h, &a, &b,
+                               &d.dg[comp]);
             }
         }
 
@@ -336,19 +355,24 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
     Real *const F_hi = reinterpret_cast<Real *>(&Fstar_hi);
     for (int row = 0; row < 5; ++row)
     {
-        Real ddf_pos[2];
-        Real ddf_neg[2];
-        // weno_bz_o5 reads f[-1..2]; pointing it at cell c gives the window
-        // G[c-1..c+2] (face c+1/2), at cell c-1 the window G[c-2..c+1]
-        // (face c-1/2).  Slot index of cell c is 2, of cell c-1 is 1.
-        AFDAO5::weno_bz_o5(&Gmesh[row][2], h, ddf_pos);
-        AFDAO5::weno_bz_o5(&Gmesh[row][1], h, ddf_neg);
+        Real corr_pos = 0.0;
+        Real corr_neg = 0.0;
+        if (!force_minmod)
+        {
+            Real ddf_pos[2];
+            Real ddf_neg[2];
+            // weno_bz_o5 reads f[-1..2]; pointing it at cell c gives the
+            // window G[c-1..c+2] (face c+1/2), at cell c-1 the window
+            // G[c-2..c+1] (face c-1/2).  Slot index of cell c is 2, of cell
+            // c-1 is 1.
+            AFDAO5::weno_bz_o5(&Gmesh[row][2], h, ddf_pos);
+            AFDAO5::weno_bz_o5(&Gmesh[row][1], h, ddf_neg);
 
-        const Real corr_pos = AFDAO5::correction_c0 * h2 * ddf_pos[0] +
-                              AFDAO5::correction_c1 * h4 * ddf_pos[1];
-        const Real corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
-                              AFDAO5::correction_c1 * h4 * ddf_neg[1];
-
+            corr_pos = AFDAO5::correction_c0 * h2 * ddf_pos[0] +
+                       AFDAO5::correction_c1 * h4 * ddf_pos[1];
+            corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
+                       AFDAO5::correction_c1 * h4 * ddf_neg[1];
+        }
         const Real Fnum_hi = F_hi[row] + corr_pos;
         const Real Fnum_lo = F_lo[row] + corr_neg;
         rhs_out[row] += -(Fnum_hi - Fnum_lo) / h;

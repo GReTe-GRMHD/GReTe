@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 // ===========================================================================
 // Design-order check for the AFD-WENO(5,3) kernels and for the fluid sweep
 // built on them, plus the correction-drop paths.
@@ -492,8 +498,8 @@ static void run_sweep_convergence(bool varying_metric, const Real *dxs,
         TF::SotonAFDDropCounters ctr{0, 0};
         Real rhs[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
         SotonAFDFluid::add_flux_divergence(0, dx, prim_at, cons_at, pot_at,
-                                           bcached_at, metric_at, gamma, rhs,
-                                           &ctr);
+                                           bcached_at, metric_at, gamma,
+                                           /*force_minmod=*/false, rhs, &ctr);
         // Vacuity guard: a run in which the correction was dropped everywhere
         // would be measuring the uncorrected scheme.
         AMREX_ALWAYS_ASSERT(ctr.lu_drops == 0);
