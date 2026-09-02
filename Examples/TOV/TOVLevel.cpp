@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void TOVLevel::variableSetUp() { state_variable_set_up(); }
+void TOVLevel::variableSetUp() { stateVariableSetUp(); }
 
 void TOVLevel::ensure_aux_multifabs()
 {
@@ -195,10 +195,10 @@ void TOVLevel::initData()
     }
 }
 
-void TOVLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+void TOVLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                                const double /*a_time*/)
 {
-    BL_PROFILE("TOVLevel::specific_eval_rhs");
+    BL_PROFILE("TOVLevel::specificEvalRHS");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);
