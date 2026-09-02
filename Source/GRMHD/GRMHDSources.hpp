@@ -54,6 +54,20 @@ add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
                                    {T.Txz, T.Tyz, T.Tzz}};
     const amrex::Real beta[3]   = {metric.betax, metric.betay, metric.betaz};
 
+    // T^0_i = gamma_ij T^{0j}, for the T^0_i d_j beta^i term below.
+    const amrex::Real gamma_lower[3][3] = {
+        {metric.gxx, metric.gxy, metric.gxz},
+        {metric.gxy, metric.gyy, metric.gyz},
+        {metric.gxz, metric.gyz, metric.gzz}};
+    amrex::Real T0_low[3] = {0.0, 0.0, 0.0};
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int l = 0; l < 3; ++l)
+        {
+            T0_low[i] += gamma_lower[i][l] * T0i[l];
+        }
+    }
+
     // Momentum source, one component per j = 0,1,2.
     for (int j = 0; j < 3; ++j)
     {
@@ -76,12 +90,7 @@ add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
                 b_dgamma_i += beta[l] * d.dgamma[j][i][l];
             }
             s += T0i[i] * b_dgamma_i;
-            s += T0i[i] * d.dbeta[j][i]; // T^0_i d_j beta^i (T^0_i == T0i
-                                        // here since raising/lowering the
-                                        // free spatial index on T^0_i vs.
-                                        // T^{0i} is a metric-dependent
-                                        // distinction not resolved by this
-                                        // stub interface; see note below)
+            s += T0_low[i] * d.dbeta[j][i]; // T^0_i d_j beta^i
         }
 
         amrex::Real Tlm_dgamma = 0.0;
