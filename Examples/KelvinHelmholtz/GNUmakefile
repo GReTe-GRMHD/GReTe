@@ -36,6 +36,7 @@ src_dirs := $(GRTECLYN_SOURCE)/BlackHoles \
             $(GRTECLYN_SOURCE)/ParticleInterpolator \
             $(GRTECLYN_SOURCE)/Tagging \
             $(GRETE_SOURCE)/GRMHD \
+            $(GRETE_SOURCE)/Tagging \
             $(realpath .)
 
 # GRTeclyn's current source tree does not provide Source/*/Make.package

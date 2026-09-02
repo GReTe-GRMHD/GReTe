@@ -8,6 +8,7 @@
 #include "CCZ4RHS.hpp"
 #include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
+#include "DensTagger.hpp"
 #include "GRMHDExternal.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
 #include "KelvinHelmholtzInitialData.hpp"
@@ -16,6 +17,7 @@
 #include "StateVariables.hpp"
 #include "TensorAlgebra.hpp"
 #include <AMReX_ParmParse.H>
+#include <AMReX_TagBox.H>
 
 using namespace amrex;
 
@@ -353,14 +355,40 @@ void KelvinHelmholtzLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
     Gpu::streamSynchronize();
 }
 
-void KelvinHelmholtzLevel::tag_cells(amrex::TagBoxArray &tags,
-                                    amrex::Real /*a_regrid_threshold*/)
+void KelvinHelmholtzLevel::pre_tag_cells()
 {
-    // Fixed single-level grid, matching OTVortexLevel/AlfvenWaveLevel/
-    // BalsaraLevel -- the KH billows grow and eventually fill most of the
-    // shear-layer band, so a uniform grid at the shear-layer resolution
-    // is the natural first choice; AMR tracking of the density gradient
-    // (e.g. refining |grad(rho)| above threshold) is future work, same
-    // caveat as OTVortex's turbulence.
-    amrex::ignore_unused(tags);
+    MultiFab &state_new      = get_new_data(state_index);
+    const auto current_time  = get_state_data(state_index).curTime();
+
+    // 4th-order d2 (DensTagger) needs 2 ghost cells -- identical in shape
+    // to BinaryBHLevel::pre_tag_cells()'s c_chi fill.
+    const int num_ghosts = 2;
+    const int num_comps  = 1;
+
+    FillPatch(*this, state_new, num_ghosts, current_time, state_index,
+              c_dens, num_comps);
+}
+
+void KelvinHelmholtzLevel::tag_cells(amrex::TagBoxArray &tags,
+                                    amrex::Real a_regrid_threshold)
+{
+    // The KH shear layer is exactly the density-gradient feature
+    // DensTagger.hpp was designed for (see
+    // planning/grete_dens_tagger_plan.md): the billows grow along a sharp
+    // density interface, unlike OTVortex's turbulence, which fills the
+    // whole domain with no localized feature to track.
+    MultiFab &state_new = get_new_data(state_index);
+
+    const auto &tag_arrays         = tags.arrays();
+    const auto &state_const_arrays = state_new.const_arrays();
+
+    DensTagger dens_tagger(Geom().CellSize(0), a_regrid_threshold);
+
+    ParallelFor(tags,
+               [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
+               {
+                   dens_tagger(ix, iy, iz, tag_arrays[box_no],
+                              state_const_arrays[box_no]);
+               });
+    Gpu::streamSynchronize();
 }
