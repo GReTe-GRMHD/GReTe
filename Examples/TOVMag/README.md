@@ -25,7 +25,8 @@ derivative vanish at `P = P_cut`, so there is no current sheet at the
 confinement boundary. The field is confined to the stellar interior:
 `f(P) = 0` wherever `P <= P_cut`, well before the (non-periodic,
 outflow) domain boundary, so unlike AlfvenWave/OT-vortex no
-`grmhd.B_background` is needed.
+`grmhd.B_background` is needed. The `seed_field.*` keys are shared with
+`../BNS/` through `Source/GRMHD/SeedMagneticField.hpp`.
 
 ## What it tests
 

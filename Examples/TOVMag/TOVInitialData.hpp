@@ -10,6 +10,7 @@
 #include "Coordinates.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "StateVariables.hpp"
+#include "SeedMagneticField.hpp"
 #include "TOVSolver.hpp"
 #include <AMReX_Array4.H>
 #include <AMReX_REAL.H>
@@ -19,11 +20,9 @@
 //! A static TOV neutron star (see ../TOV/TOVInitialData.hpp) plus a poloidal
 //! seed magnetic field, added without changing the fluid or the metric.
 //!
-//! Seed FIELD. The standard "single loop" poloidal prescription
-//! (Ciolfi et al. 2017; also e.g. AsterX's
-//! ../../kodlar/asterx/AsterX/AsterSeeds/src/magTOV.cxx, same defaults
-//! press_cut=0.04, Avec_kappa=2.0): with pressure P(rbar) from the
-//! (unmodified) TOV solution and P_max = P(0) the central pressure,
+//! Seed field: the "single loop" poloidal prescription (Ciolfi et al. 2017;
+//! also AsterX's AsterSeeds/src/magTOV.cxx, with the same defaults
+//! press_cut=0.04, Avec_kappa=2.0). With P_max the central pressure,
 //!
 //!   P_cut  = press_cut * P_max
 //!   f(P)   = max(P(rbar) - P_cut, 0)^Avec_kappa
@@ -103,15 +102,22 @@ class TOVInitialData
         prim(ix, iy, iz, p_Bvecy) = 0.0;
         prim(ix, iy, iz, p_Bvecz) = 0.0;
 
-        // --- Poloidal seed vector potential (class header derivation) ---
-        const double p_cut = m_params.press_cut * m_press_max;
-        const double pdiff  = std::fmax(p.press - p_cut, 0.0);
-        const double f_p    = std::pow(pdiff, m_params.Avec_kappa);
-        const double a_phi_over_varpi2 = m_params.Ab * f_p;
-
-        cell[c_Avecx] = -coords.y * a_phi_over_varpi2;
-        cell[c_Avecy] = coords.x * a_phi_over_varpi2;
-        cell[c_Avecz] = 0.0;
+        // --- Poloidal seed vector potential, via the shared port of ET's
+        // Seed_Magnetic_Fields (tov_pressure prescription).  Algebraically
+        // identical to the previous inline form:
+        //   f = A_b (P - press_cut*P_max)^n_s ; A_x = -y f, A_y = x f.
+        bns::SeedFieldParams sfp{};
+        sfp.type          = bns::SeedFieldType::tov_pressure;
+        sfp.A_b           = m_params.Ab;
+        sfp.P_cut         = m_params.press_cut * m_press_max;
+        sfp.n_s           = m_params.Avec_kappa;
+        sfp.enable_varpi2 = true;
+        double a_x = 0.0, a_y = 0.0, a_z = 0.0;
+        bns::seed_vector_potential(sfp, coords.x, coords.y, coords.z, p.press,
+                                   p.rho, a_x, a_y, a_z);
+        cell[c_Avecx] = a_x;
+        cell[c_Avecy] = a_y;
+        cell[c_Avecz] = a_z;
         cell[c_Psi]   = 0.0;
 
         // dens/scon/tau are left at zero here; TOVLevel::initData()
