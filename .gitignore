@@ -27,3 +27,11 @@ slice*.txt
 __pycache__/
 *.pyc
 *.swp
+
+# build / run artifacts
+*.ex
+*.o
+*.d
+tmp_build_dir/
+out_ot/
+parameters_and_version.txt

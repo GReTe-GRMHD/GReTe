@@ -161,9 +161,14 @@ void AlfvenWaveLevel::initData()
                            Ax_along_y[o + cS] = state(ix, iy + o, iz, c_Avecx);
                        }
                        Real B_out[3];
+                       // sqrt(det gamma) = chi^{-3/2} for CCZ4's unit-det
+                       // conformal metric; = 1 on this flat test, but pass
+                       // it so curl() yields the physical B^i on any metric.
+                       const Real chi = state(ix, iy, iz, c_chi);
+                       const Real sqrt_det_gamma = 1.0 / (chi * std::sqrt(chi));
                        ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
                                           Az_along_x, Ay_along_x, Ax_along_y,
-                                          dx, background, B_out);
+                                          dx, sqrt_det_gamma, background, B_out);
                        prim(ix, iy, iz, p_Bvecx) = B_out[0];
                        prim(ix, iy, iz, p_Bvecy) = B_out[1];
                        prim(ix, iy, iz, p_Bvecz) = B_out[2];

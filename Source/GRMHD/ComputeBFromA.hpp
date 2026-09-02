@@ -8,6 +8,7 @@
 #define COMPUTEBFROMA_HPP_
 
 #include "AFDAO5.hpp"
+#include <AMReX_BLassert.H>
 #include <AMReX_REAL.H>
 
 //! B^i = B^i_background + [ijk] d_j A_k / sqrt(det gamma_ij),
@@ -17,19 +18,10 @@
 //! the Levi-Civita symbol. The caller supplies `sqrt_det_gamma`; the uniform
 //! background is a vector B^i and is added after the division.
 //!
-//! The kernel is `AFDAO5::afd_deriv_o5`, the flux-difference form, not
-//! `weno_deriv_o5`. The latter returns the AO(5,3) centre derivative, whose
-//! design order is 4; a 5-point centred stencil admits no 5th-order first
-//! derivative. Because B feeds con2prim, the fluxes and the stress-energy
-//! tensor alike, that 4th-order B capped the whole evolution at 4th order
-//! even though the isolated fluid sweep is 5th, measured end to end, see
-//! CHANGES.md and Tests/GRMHD/test_afd_deriv_order.cpp.
-//!
-//! Using the flat Levi-Civita symbol on components, valid for the
-//! diagonal-metric cases this project currently targets (see the same
-//! caveat in VectorPotentialRHS.hpp::electric_field); a fully general
-//! curved/non-orthogonal-coordinate version needs sqrt(gamma) factors
-//! from the densitized Levi-Civita tensor, not included here.
+//! The kernel is `AFDAO5::afd_deriv_o5` (5th order). `weno_deriv_o5` is only
+//! 4th order and would limit the whole evolution to 4th order, since B enters
+//! con2prim, the fluxes and the stress-energy tensor
+//! (Tests/GRMHD/test_afd_deriv_order.cpp).
 namespace ComputeBFromA
 {
 
@@ -74,9 +66,12 @@ curl(const amrex::Real Az_along_y[stencil_size],
     const amrex::Real Az_along_x[stencil_size],
     const amrex::Real Ay_along_x[stencil_size],
     const amrex::Real Ax_along_y[stencil_size],
-    amrex::Real dx, const BackgroundField &background,
-    amrex::Real B_out[3])
+    amrex::Real dx, amrex::Real sqrt_det_gamma,
+    const BackgroundField &background, amrex::Real B_out[3])
 {
+#ifdef AMREX_DEBUG
+    AMREX_ASSERT(sqrt_det_gamma > amrex::Real(0.0));
+#endif
     constexpr int c = stencil_centre;
     const amrex::Real dAz_dy = AFDAO5::afd_deriv_o5(&Az_along_y[c], dx);
     const amrex::Real dAy_dz = AFDAO5::afd_deriv_o5(&Ay_along_z[c], dx);
@@ -85,9 +80,11 @@ curl(const amrex::Real Az_along_y[stencil_size],
     const amrex::Real dAy_dx = AFDAO5::afd_deriv_o5(&Ay_along_x[c], dx);
     const amrex::Real dAx_dy = AFDAO5::afd_deriv_o5(&Ax_along_y[c], dx);
 
-    B_out[0] = background.Bx + dAz_dy - dAy_dz;
-    B_out[1] = background.By + dAx_dz - dAz_dx;
-    B_out[2] = background.Bz + dAy_dx - dAx_dy;
+    // [ijk] d_j A_k / sqrt(gamma), then add the uniform background B^i.
+    const amrex::Real inv_sqrt_gamma = amrex::Real(1.0) / sqrt_det_gamma;
+    B_out[0] = background.Bx + (dAz_dy - dAy_dz) * inv_sqrt_gamma;
+    B_out[1] = background.By + (dAx_dz - dAz_dx) * inv_sqrt_gamma;
+    B_out[2] = background.Bz + (dAy_dx - dAx_dy) * inv_sqrt_gamma;
 }
 
 } // namespace ComputeBFromA

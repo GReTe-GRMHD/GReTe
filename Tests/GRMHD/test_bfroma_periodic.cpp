@@ -1,6 +1,11 @@
-// The check that Examples/AlfvenWave/AlfvenWaveLevel.cpp:128 flagged as
-// "not cross-checked": does B = curl(A), evaluated with periodic ghost
-// filling, actually reproduce the Alfven wave's analytic B?
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
+// Does B = curl(A), evaluated with periodic ghost filling, reproduce the
+// Alfven wave's analytic B?
 //
 // A vector potential carrying the uniform field as a term A_z = B0*y is
 // not periodic in y, so periodic ghost cells would introduce a jump of
@@ -116,9 +121,10 @@ int main()
                 }
 
                 Real B_got[3];
+                // Flat metric: sqrt(det gamma) = 1.
                 ComputeBFromA::curl(Az_along_y, Ay_along_z, Ax_along_z,
                                     Az_along_x, Ay_along_x, Ax_along_y, dx,
-                                    background, B_got);
+                                    /*sqrt_det_gamma=*/1.0, background, B_got);
 
                 Real B_want[3];
                 analytic_B(i, B_want);

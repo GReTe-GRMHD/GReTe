@@ -350,7 +350,7 @@ void TOVLevel::tag_cells(amrex::TagBoxArray &tags,
 
     const amrex::Real dx      = Geom().CellSize(0);
     const int level             = Level();
-    const amrex::Real refine_radius = 3.0 * r_iso * std::pow(0.5, level);
+    const amrex::Real refine_radius = 1.5 * r_iso * std::pow(0.5, level);
 
     const auto &tag_arrays = tags.arrays();
     ParallelFor(tags,

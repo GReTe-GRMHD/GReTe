@@ -146,6 +146,36 @@ weno_recon_o5(const amrex::Real *q, amrex::Real dx, amrex::Real *qL,
     *dq0 /= dx;
 }
 
+//! Two-argument minmod: 0 if the arguments straddle zero, else the one
+//! with the smaller magnitude.
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+minmod2(amrex::Real a, amrex::Real b)
+{
+    if (std::signbit(a) != std::signbit(b))
+        return 0.0;
+    return (std::fabs(a) < std::fabs(b)) ? a : b;
+}
+
+//! 2nd-order slope-limited (TVD) reconstruction, the more-dissipative
+//! fallback for zones where AO(5,3) + the eq. (14) correction oscillates
+//! (strong shocks / contact discontinuities).  Selected with
+//! grmhd.afd_force_minmod = 1.
+//! Mirrors AsterX ReconX/minmod.hxx and THC hrscc_tvd_reconstruction.hh.
+//!
+//! `q` points at the cell centre; the stencil reads q[-1..1] only.
+//! `qL`/`qR` are the values at this cell's left/right edges; `dq0` is the
+//! pointwise centre first derivative, already divided by dx (matching
+//! weno_recon_o5's dq0 convention).
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+minmod_recon_o2(const amrex::Real *q, amrex::Real dx, amrex::Real *qL,
+                amrex::Real *qR, amrex::Real *dq0)
+{
+    const amrex::Real slope = minmod2(q[0] - q[-1], q[1] - q[0]);
+    *qL  = q[0] - 0.5 * slope;
+    *qR  = q[0] + 0.5 * slope;
+    *dq0 = slope / dx;
+}
+
 //! Reconstructs the 1st and 3rd derivatives of `f` (= A * dq/dx at cell
 //! centres) at the zone edge immediately to the right of f[0].
 //! `f` must point at the cell centre nearest that edge on the low side;
