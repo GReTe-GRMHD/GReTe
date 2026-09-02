@@ -9,11 +9,7 @@
 #define TOVLEVEL_HPP_
 
 #include "DefaultLevelBld.hpp"
-#include "GRAmrLevel.hpp"
-#include "GRHydroCon2Prim.hpp"
-#include "GRHydroPrimVariables.hpp"
-#include "GRMHDRHS.hpp"
-#include <memory>
+#include "GRMHDAmrLevel.hpp"
 
 //! GRAmrLevel for a single static TOV neutron star (see
 //! TOVInitialData.hpp / TOVSolver.hpp), wiring together Source/GRMHD's
@@ -23,10 +19,10 @@
 //! (its interpolation tables are std::vector, like the LORENE bridge in
 //! Examples/BNS), so it is called from a plain nested loop rather than
 //! amrex::ParallelFor.
-class TOVLevel : public GRAmrLevel
+class TOVLevel : public GRMHDAmrLevel
 {
     friend class DefaultLevelBld<TOVLevel>;
-    using GRAmrLevel::GRAmrLevel;
+    using GRMHDAmrLevel::GRMHDAmrLevel;
 
   public:
     static void variableSetUp();
@@ -38,19 +34,6 @@ class TOVLevel : public GRAmrLevel
 
     void tag_cells(amrex::TagBoxArray &tags,
                    amrex::Real a_regrid_threshold) override;
-
-  private:
-    void ensure_aux_multifabs();
-
-    std::unique_ptr<amrex::MultiFab> m_prim_mf;
-    std::unique_ptr<amrex::MultiFab> m_metric_mf;
-    std::unique_ptr<amrex::MultiFab> m_curv_mf;
-    std::unique_ptr<GRHydroCon2Prim> m_con2prim;
-
-    //! Extracts physical (non-conformal) ADM lapse/shift/gamma_ij/K_ij
-    //! from the CCZ4 conformal state, identical to
-    //! AlfvenWaveLevel::extract_adm_metric.
-    void extract_adm_metric(const amrex::MultiFab &state_mf);
 };
 
 #endif /* TOVLEVEL_HPP_ */

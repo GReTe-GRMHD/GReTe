@@ -13,6 +13,7 @@
 #include "Coordinates.hpp"
 #include "GRMHDExternal.hpp"
 #include "GRMHDPrimitiveOutput.hpp"
+#include "GRMHDRHS.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
@@ -28,77 +29,6 @@ void TOVLevel::variableSetUp()
 {
     state_variable_set_up();
     GRMHDPrimitiveOutput::set_up(state_index);
-}
-
-void TOVLevel::ensure_aux_multifabs()
-{
-    MultiFab &state_new = get_new_data(state_index);
-    const BoxArray &ba  = state_new.boxArray();
-    const DistributionMapping &dm = state_new.DistributionMap();
-    const int nghost = state_new.nGrow();
-
-    if (!m_prim_mf || m_prim_mf->boxArray() != ba)
-    {
-        m_prim_mf = std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_PRIM_VARS,
-                                               nghost);
-        m_metric_mf =
-            std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_METRIC_COMPS, nghost);
-        m_curv_mf =
-            std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_CURV_COMPS, nghost);
-    }
-    if (!m_con2prim)
-    {
-        m_con2prim =
-            std::make_unique<GRHydroCon2Prim>(SimulationParameters::con2prim_params());
-    }
-}
-
-void TOVLevel::extract_adm_metric(const amrex::MultiFab &state_mf)
-{
-    for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
-    {
-        const Box &bx                   = mfi.growntilebox(m_prim_mf->nGrow());
-        const Array4<const Real> &state = state_mf.const_array(mfi);
-        const Array4<Real> &metric_arr  = m_metric_mf->array(mfi);
-        const Array4<Real> &curv_arr    = m_curv_mf->array(mfi);
-
-        ParallelFor(
-            bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
-            {
-                const Real chi = state(ix, iy, iz, c_chi);
-                const Real K   = state(ix, iy, iz, c_K);
-
-                metric_arr(ix, iy, iz, gm_alpha) = state(ix, iy, iz, c_lapse);
-                metric_arr(ix, iy, iz, gm_betax) = state(ix, iy, iz, c_shift1);
-                metric_arr(ix, iy, iz, gm_betay) = state(ix, iy, iz, c_shift2);
-                metric_arr(ix, iy, iz, gm_betaz) = state(ix, iy, iz, c_shift3);
-                metric_arr(ix, iy, iz, gm_gxx)   = state(ix, iy, iz, c_h11) / chi;
-                metric_arr(ix, iy, iz, gm_gxy)   = state(ix, iy, iz, c_h12) / chi;
-                metric_arr(ix, iy, iz, gm_gxz)   = state(ix, iy, iz, c_h13) / chi;
-                metric_arr(ix, iy, iz, gm_gyy)   = state(ix, iy, iz, c_h22) / chi;
-                metric_arr(ix, iy, iz, gm_gyz)   = state(ix, iy, iz, c_h23) / chi;
-                metric_arr(ix, iy, iz, gm_gzz)   = state(ix, iy, iz, c_h33) / chi;
-
-                curv_arr(ix, iy, iz, gk_Kxx) =
-                    (state(ix, iy, iz, c_A11) + (K / 3.0) * state(ix, iy, iz, c_h11)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kxy) =
-                    (state(ix, iy, iz, c_A12) + (K / 3.0) * state(ix, iy, iz, c_h12)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kxz) =
-                    (state(ix, iy, iz, c_A13) + (K / 3.0) * state(ix, iy, iz, c_h13)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kyy) =
-                    (state(ix, iy, iz, c_A22) + (K / 3.0) * state(ix, iy, iz, c_h22)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kyz) =
-                    (state(ix, iy, iz, c_A23) + (K / 3.0) * state(ix, iy, iz, c_h23)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kzz) =
-                    (state(ix, iy, iz, c_A33) + (K / 3.0) * state(ix, iy, iz, c_h33)) /
-                    chi;
-            });
-    }
 }
 
 void TOVLevel::initData()
