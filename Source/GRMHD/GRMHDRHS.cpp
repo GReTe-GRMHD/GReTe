@@ -533,11 +533,16 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                 GRMHDSources::add_geometric_sources(prim0, g0, K, d,
                                                    rhs_sources);
 
+                // add_geometric_sources returns the undensitized sources;
+                // the conserved variables are densitized, so multiply by
+                // sqrt(gamma).
+                const Real sqrtg0 = sqrt_det_gamma(g0);
+
                 rhs(ix, iy, iz, c_dens)  = rhs_fluid[0];
-                rhs(ix, iy, iz, c_sconx) = rhs_fluid[1] + rhs_sources[0];
-                rhs(ix, iy, iz, c_scony) = rhs_fluid[2] + rhs_sources[1];
-                rhs(ix, iy, iz, c_sconz) = rhs_fluid[3] + rhs_sources[2];
-                rhs(ix, iy, iz, c_tau)   = rhs_fluid[4] + rhs_sources[3];
+                rhs(ix, iy, iz, c_sconx) = rhs_fluid[1] + sqrtg0 * rhs_sources[0];
+                rhs(ix, iy, iz, c_scony) = rhs_fluid[2] + sqrtg0 * rhs_sources[1];
+                rhs(ix, iy, iz, c_sconz) = rhs_fluid[3] + sqrtg0 * rhs_sources[2];
+                rhs(ix, iy, iz, c_tau)   = rhs_fluid[4] + sqrtg0 * rhs_sources[3];
             });
     }
 

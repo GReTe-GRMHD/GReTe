@@ -39,6 +39,9 @@ struct SpatialMetricDerivs
 //! Adds the momentum (rows 0..2) and energy (row 3) geometric source
 //! terms to `rhs_out[0..3]` (sconx,scony,sconz,tau order, matching
 //! GRMHDConsFlux's layout minus dens, which has no source term).
+//!
+//! The result is not densitized: the caller (GRMHDRHS.cpp) multiplies it by
+//! sqrt(det gamma) before adding it to the RHS.
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
                       const amrex::Real K[3][3], const SpatialMetricDerivs &d,
