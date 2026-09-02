@@ -1,14 +1,23 @@
-# GReTe
+<h1 align="center">GReTe</h1>
 
+<p align="center">
+  <strong>A General Relativistic Magnetohydrodynamics code for GRTeclyn.</strong>
+</p>
+
+---
 **GReTe** is a GRMHD (general-relativistic magnetohydrodynamics) extension
 of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn), in the same
 relationship GRTeclyn's own `AsterX`/`CarpetX` pairing has: GReTe provides
 a matter module built on GRTeclyn's AMReX-native CCZ4 core, rather than
 being a standalone code.
 
+## Name
+
+**GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann), a German mathematician and physicist whose contributions to the foundations of quantum mechanics were not fully recognised during her lifetime.
+
 ## Status
 
-**Unbuilt, untested scaffolding.** This is a first structural
+This is a first structural
 implementation of the design in
 [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_plan.md),
 written directly from that plan and cross-checked against GRTeclyn's and
