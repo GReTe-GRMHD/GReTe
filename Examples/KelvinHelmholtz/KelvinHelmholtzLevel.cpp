@@ -367,6 +367,15 @@ void KelvinHelmholtzLevel::pre_tag_cells()
 
     FillPatch(*this, state_new, num_ghosts, current_time, state_index,
               c_dens, num_comps);
+
+    // The first time tag_cells runs (building the initial grid
+    // hierarchy), FillPatch leaves the low-index periodic ghosts of dens
+    // at 0, so the 4th-order stencil sees a jump at every boundary row
+    // and DensTagger would tag almost the whole domain (see
+    // planning/grete_dens_tagger_plan.md's Implementation notes). A
+    // same-level periodic FillBoundary fills them; it does nothing where
+    // FillPatch already did.
+    state_new.FillBoundary(0, NUM_VARS, Geom().periodicity());
 }
 
 void KelvinHelmholtzLevel::tag_cells(amrex::TagBoxArray &tags,

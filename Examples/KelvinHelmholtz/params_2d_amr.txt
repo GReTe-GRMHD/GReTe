@@ -1,0 +1,80 @@
+# AMR smoke test: identical to params_2d_smoke.txt (pure-hydro, low
+# resolution, a handful of steps -- see that file's/params_2d.txt's
+# comments for the full physics documentation/references) except
+# amr.max_level is bumped from 0 to 2, to exercise DensTagger
+# (Source/Tagging/DensTagger.hpp, wired into KelvinHelmholtzLevel's
+# pre_tag_cells()/tag_cells() -- see planning/grete_dens_tagger_plan.md).
+# Just confirms regridding on a real density-gradient criterion runs to
+# completion without blowing up cost or crashing -- not a converged or
+# physically tuned AMR run.
+
+# ---- profile: reference values (arXiv:1111.1764 Sec. II) ----
+kh_rho1         = 1.0
+kh_rho2         = 2.0
+kh_U1           = 0.5
+kh_U2           = -0.5
+kh_press0       = 2.5
+kh_smoothing_L  = 0.025
+kh_vy_amplitude = 0.01
+kh_mode         = 2
+kh_xi_rnd       = 0.0
+kh_adiab_gamma  = 1.6666666666666667
+
+# ---- magnetization: OFF for this smoke test (pure hydro) ----
+kh_Bx0 = 0.0
+grmhd.B_background = 0.0 0.0 0.0
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 1.6666666666666667
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: same doubly-periodic layout as params_2d.txt but at 1/4
+# the resolution (64x64 instead of 256x256), still divisible by
+# blocking_factor and easy to decompose across 4 MPI ranks.
+# dx = dy = dz = 1/64 = 0.015625 is required by Coordinates.hpp (a single
+# cell size for all three directions) -- prob_extent_z = 8 * dx = 0.125.
+amr.n_cell           = 64 64 8
+amr.max_level        = 2
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 1.0 1.0 0.125
+geometry.is_periodic = 1 1 1
+
+# DensTagger threshold (dx * sqrt(sum d2(dens)^2), see
+# Source/Tagging/DensTagger.hpp) for levels 0 and 1. The criterion peaks
+# at ~15-20 on the two shear layers and is ~0 in the flat regions (see
+# planning/grete_dens_tagger_plan.md's Implementation notes). 10.0 lies
+# between no refinement (>= 20) and full-domain coverage (<= 5) and gives
+# two localized refined bands (level 1 50% of the domain, level 2 18.75%).
+tagging.thresholds = 10.0 10.0
+
+# ---- fixed (Cowling) spacetime -- special-relativistic test, posed on a
+# fixed Minkowski background ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: just a handful of steps, purely to confirm the
+# executable runs end to end ----
+evolution.stop_time = 2
+evolution.max_steps = 500
+amr.check_int       = -1
+amr.plot_int        = 10
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
+grmhd.use_soton_afd = 1
