@@ -21,14 +21,33 @@ class GRMHDAmrLevel : public GRAmrLevel
   public:
     using GRAmrLevel::GRAmrLevel;
 
-    //! Re-derives `m_prim_mf` from the just-regridded `state_new` right
-    //! after a regrid, instead of leaving it to whatever
-    //! `ensure_aux_multifabs()`'s reallocation finds lying in memory;
-    //! see GRMHDRHS.hpp's GRMHD_RecoverPrimitives for the full story.
-    //! A derived class that needs its own post-regrid work should call
-    //! `GRMHDAmrLevel::specific_post_regrid(a_lbase, a_new_finest)`
-    //! first, then add to it; this is deliberately left virtual
-    //! (not final) for that.
+    //! Registers the same state descriptor GRAmrLevel::state_variable_set_up()
+    //! does (all BCs, ghost width, etc., calls it first, unchanged),
+    //! then overrides the regrid/ghost-fill interpolater for just the
+    //! matter-sector component range [NUM_CCZ4_VARS, NUM_VARS) from
+    //! GRTeclyn's project-wide default (`cell_quartic_interp`, a plain
+    //! 4th-order fit with no conservation or limiting) to
+    //! `cell_cons_interp` (conservative, limited, 2nd order).
+    //!
+    //! Why: an A/B test on the KelvinHelmholtz example (see
+    //! planning/grete_dens_tagger_plan.md) showed quartic
+    //! coarse-to-fine prolongation of the conserved fluid state
+    //! (dens/scon/tau) overshoots at the steep KH shear layer, exactly
+    //! where DensTagger refines, producing values outside con2prim's
+    //! recoverable region and causing ~172,000 con2prim failures over 3
+    //! steps. Swapping to a conservative, limited interpolater for just
+    //! that component range dropped that to zero, with CCZ4's geometry
+    //! sector (chi, h_ij, K, A_ij, lapse, shift, Theta, Gamma) left on
+    //! quartic, since it benefits from the higher-order smoothness and
+    //! isn't the source of the problem.
+    //!
+    //! This hides the static GRAmrLevel function of the same name, so an
+    //! example's variableSetUp() calls this version.
+    static void state_variable_set_up();
+
+    //! Recovers `m_prim_mf` from the regridded state (see
+    //! GRMHD_RecoverPrimitives). A derived class overriding this must call
+    //! it first.
     void specific_post_regrid(int a_lbase, int a_new_finest) override;
 
   protected:
