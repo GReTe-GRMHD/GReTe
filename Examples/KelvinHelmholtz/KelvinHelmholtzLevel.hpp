@@ -7,11 +7,7 @@
 #define KELVINHELMHOLTZLEVEL_HPP_
 
 #include "DefaultLevelBld.hpp"
-#include "GRAmrLevel.hpp"
-#include "GRHydroCon2Prim.hpp"
-#include "GRHydroPrimVariables.hpp"
-#include "GRMHDRHS.hpp"
-#include <memory>
+#include "GRMHDAmrLevel.hpp"
 
 //! GRAmrLevel for the magnetized Kelvin-Helmholtz instability test (see
 //! KelvinHelmholtzInitialData.hpp), wiring together Source/GRMHD's
@@ -21,10 +17,14 @@
 //! API (snake_case hooks), not the GRAmrLevel/DefaultLevelBld API that
 //! some other Examples/ subdirectories reference but that does not exist
 //! anywhere in GRTeclyn/GReTe yet.
-class KelvinHelmholtzLevel : public GRAmrLevel
+//!
+//! The aux-multifab bookkeeping (m_prim_mf/m_metric_mf/m_curv_mf/
+//! m_con2prim, ensure_aux_multifabs(), extract_adm_metric()) lives in
+//! GRMHDAmrLevel.
+class KelvinHelmholtzLevel : public GRMHDAmrLevel
 {
     friend class DefaultLevelBld<KelvinHelmholtzLevel>;
-    using GRAmrLevel::GRAmrLevel;
+    using GRMHDAmrLevel::GRMHDAmrLevel;
 
   public:
     static void variableSetUp();
@@ -36,22 +36,6 @@ class KelvinHelmholtzLevel : public GRAmrLevel
 
     void tag_cells(amrex::TagBoxArray &tags,
                    amrex::Real a_regrid_threshold) override;
-
-  private:
-    //! Derived-primitives cache -- see OTVortexLevel.hpp's/
-    //! AlfvenWaveLevel.hpp's identical member for the full rationale
-    //! (Source/GRMHD/GRHydroPrimVariables.hpp).
-    void ensure_aux_multifabs();
-
-    std::unique_ptr<amrex::MultiFab> m_prim_mf;
-    std::unique_ptr<amrex::MultiFab> m_metric_mf;
-    std::unique_ptr<amrex::MultiFab> m_curv_mf;
-    std::unique_ptr<GRHydroCon2Prim> m_con2prim;
-
-    //! Extracts physical (non-conformal) ADM lapse/shift/gamma_ij/K_ij
-    //! from the CCZ4 conformal state -- identical to
-    //! OTVortexLevel::extract_adm_metric / AlfvenWaveLevel::extract_adm_metric.
-    void extract_adm_metric(const amrex::MultiFab &state_mf);
 };
 
 #endif /* KELVINHELMHOLTZLEVEL_HPP_ */

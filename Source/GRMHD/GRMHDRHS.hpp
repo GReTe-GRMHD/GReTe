@@ -72,6 +72,25 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf,
                       amrex::Real adiabatic_gamma,
                       bool use_soton_afd = false);
 
+//! `GRMHD_ComputeRHS`'s passes 1+1b+2 (curl(Avec) -> B, then con2prim),
+//! factored out so a caller can re-derive `prim_mf` from `state_mf` alone,
+//! with no dependence on whatever `prim_mf` previously held, outside
+//! a full RHS evaluation. Needed by GRMHDAmrLevel::specific_post_regrid:
+//! after a regrid, `state_mf` (the conserved state) is freshly
+//! FillPatch'd/FillCoarsePatch'd by the framework, but `prim_mf` is not;
+//! it is reallocated with whatever memory the arena recycles (see
+//! planning/grete_dens_tagger_plan.md's regrid-seed investigation), and
+//! con2prim's Newton seed AND its B-field input both come from `prim_mf`
+//! directly. Calling this once after a regrid, before anything reads
+//! `prim_mf`, replaces that recycled memory with a real recovery from
+//! the current conserved state.
+void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
+                             amrex::MultiFab &prim_mf,
+                             const amrex::MultiFab &metric_mf,
+                             const amrex::Geometry &geom,
+                             const GRHydroCon2Prim &con2prim, amrex::Real dx,
+                             bool use_soton_afd = false);
+
 //! The uniform background magnetic field, read once from the parameter file
 //! entry `grmhd.B_background` (three reals, default 0 0 0).  Added to
 //! curl(Avec) wherever B is reconstructed; see

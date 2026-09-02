@@ -142,34 +142,19 @@ void GRMHD_AFDDropTotals(unsigned long long &lu_drops,
     nonfinite_drops = g_afd_nonfinite_drops_total;
 }
 
-void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
-                      amrex::MultiFab &rhs_mf, const amrex::MultiFab &metric_mf,
-                      const amrex::MultiFab &curv_mf, const amrex::Geometry &geom,
-                      const GRHydroCon2Prim &con2prim, amrex::Real dx,
-                      amrex::Real xi_damping, amrex::Real adiabatic_gamma,
-                      bool use_soton_afd)
+void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
+                             amrex::MultiFab &prim_mf,
+                             const amrex::MultiFab &metric_mf,
+                             const amrex::Geometry &geom,
+                             const GRHydroCon2Prim &con2prim, amrex::Real dx,
+                             bool use_soton_afd)
 {
     // Fluid scheme: true for SotonAFDFluid, false for the legacy
     // GRMHDSweepDirection.
     const bool use_afd = use_soton_afd || soton_afd_selected_by_params();
 
-    // `grmhd.afd_force_minmod`: forces the AFD sweep to a 1st-order TVD
-    // MINMOD reconstruction instead of WENO(5,3), for diagnosing/bypassing
-    // AFD-specific instabilities. Read once here so it is in scope for, and
-    // captured by, the Pass 3 ParallelFor's [=] lambda.
-    bool force_minmod = false;
-    {
-        amrex::ParmParse pp("grmhd");
-        pp.query("afd_force_minmod", force_minmod);
-    }
-
-    // Ghost-width precondition for the AFD path.  This is a genuine
-    // precondition on the caller's grid setup, not a placeholder: reading past
-    // the filled ghost region would silently corrupt the RHS rather than fail.
-    // The numbers come from SotonAFDFluid.hpp's stencil-width note and from
-    // ComputeBFromA::curl's own reach.  Pass 1 evaluates curl(A) on the valid
-    // box and FillBoundary's the result, so the curl reach and the sweep reach
-    // are sequential: the state needs their max, not their sum.
+    // Ghost cells the AFD path needs. Reading past the filled region would
+    // corrupt the RHS without an error, so abort instead.
     if (use_afd)
     {
         const int ng_state = state_mf.nGrow();
@@ -180,7 +165,8 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
             ng_prim < afd_reach_primitive || ng_metric < afd_reach_primitive)
         {
             amrex::Abort(
-                "GRMHD_ComputeRHS: the Soton AFD fluid path needs at least " +
+                "GRMHD_RecoverPrimitives: the Soton AFD fluid path needs at "
+                "least " +
                 std::to_string(ng_state_needed) +
                 " state ghost cells (evolution.num_ghosts) = max(+-" +
                 std::to_string(afd_reach_curl) +
@@ -202,19 +188,6 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
     // sweep reads (+-4 for AFD). The AFD path's B is computed on the valid box
     // in pass 1 and its ghosts are filled below.
     const int ng_fill = use_afd ? afd_reach_conserved : 2;
-
-    // Correction-drop counters, in memory the kernel can reach on either
-    // backend; zeroed here and read back at the end of this call.
-    SotonAFDTotalFlux::SotonAFDDropCounters *afd_counters = nullptr;
-    if (use_afd)
-    {
-        afd_counters =
-            static_cast<SotonAFDTotalFlux::SotonAFDDropCounters *>(
-                amrex::The_Managed_Arena()->alloc(
-                    sizeof(SotonAFDTotalFlux::SotonAFDDropCounters)));
-        afd_counters->lu_drops        = 0;
-        afd_counters->nonfinite_drops = 0;
-    }
 
     // --- Pass 1 (device): B^i = background + curl(Avec) into prim_mf's
     // Bvec slots (see ComputeBFromA::BackgroundField). On the AFD path the
@@ -379,6 +352,45 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                 prim(ix, iy, iz, p_velz)  = result.velz;
                 // Bx,By,Bz keep the values from pass 1.
             });
+    }
+}
+
+void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
+                      amrex::MultiFab &rhs_mf, const amrex::MultiFab &metric_mf,
+                      const amrex::MultiFab &curv_mf, const amrex::Geometry &geom,
+                      const GRHydroCon2Prim &con2prim, amrex::Real dx,
+                      amrex::Real xi_damping, amrex::Real adiabatic_gamma,
+                      bool use_soton_afd)
+{
+    const bool use_afd = use_soton_afd || soton_afd_selected_by_params();
+
+    // `grmhd.afd_force_minmod`: forces the AFD sweep to a 1st-order TVD
+    // MINMOD reconstruction instead of WENO(5,3), for diagnosing/bypassing
+    // AFD-specific instabilities. Read once here so it is in scope for, and
+    // captured by, the Pass 3 ParallelFor's [=] lambda.
+    bool force_minmod = false;
+    {
+        amrex::ParmParse pp("grmhd");
+        pp.query("afd_force_minmod", force_minmod);
+    }
+
+    // Passes 1+1b+2 (curl(Avec) -> B, then con2prim): factored out into
+    // GRMHD_RecoverPrimitives so GRMHDAmrLevel::specific_post_regrid can
+    // call it directly; see that function's declaration in GRMHDRHS.hpp.
+    GRMHD_RecoverPrimitives(state_mf, prim_mf, metric_mf, geom, con2prim, dx,
+                            use_soton_afd);
+
+    // AFD correction-drop counters, in memory the kernel can reach on either
+    // backend; zeroed here and read back at the end of this call.
+    SotonAFDTotalFlux::SotonAFDDropCounters *afd_counters = nullptr;
+    if (use_afd)
+    {
+        afd_counters =
+            static_cast<SotonAFDTotalFlux::SotonAFDDropCounters *>(
+                amrex::The_Managed_Arena()->alloc(
+                    sizeof(SotonAFDTotalFlux::SotonAFDDropCounters)));
+        afd_counters->lu_drops        = 0;
+        afd_counters->nonfinite_drops = 0;
     }
 
     amrex::Gpu::streamSynchronize();
