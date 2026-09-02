@@ -25,7 +25,7 @@ alfven_diagonal_2d = 0   # only the 1-D case is implemented, see
 # Tests/GRMHD/test_bfroma_periodic.cpp.  Must equal alfven_B0 above.
 grmhd.B_background = 1.0 0.0 0.0
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 con2prim_rho_atmo = 1.0e-10
 con2prim_rho_strict = 1.0e-5
 con2prim_z_lim = 100.0

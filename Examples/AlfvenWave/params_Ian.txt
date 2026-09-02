@@ -17,7 +17,7 @@ alfven_k = 1
 alfven_diagonal_2d = 0   # only the 1-D case is implemented, see
                         # AlfvenWaveInitialData.hpp
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 con2prim_rho_atmo = 1.0e-10
 con2prim_rho_strict = 1.0e-5
 con2prim_z_lim = 100.0

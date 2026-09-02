@@ -79,7 +79,7 @@ balsara_adiab_gamma = 1.6666666666667
 # Source/GRMHD/ComputeBFromA.hpp. Must equal balsara_Bx above.
 grmhd.B_background = 10.0 0.0 0.0
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 # con2prim_gamma_ideal must match balsara_adiab_gamma above; see
 # SimulationParameters.hpp: con2prim_params()'s attempt to seed
 # gamma_ideal from initial_params().adiab_gamma is dead code, because

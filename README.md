@@ -24,9 +24,11 @@ relying on any of this.
 ## What's here
 
 - **`Source/GRMHD/`** -- the matter module itself: AFD-WENO AO(5,3)
-  reconstruction, RePrimAnd-based con2prim, the dimension-by-dimension
-  HLLE flux sweep, vector-potential evolution, and the `matter_t` glue
-  that plugs into GRTeclyn's `CCZ4RHSWithMatter`.
+  reconstruction, in-house ideal-gas con2prim (see
+  [`planning/grete_reprimand_replacement_plan.md`](planning/grete_reprimand_replacement_plan.md)
+  -- no longer RePrimAnd-based), the dimension-by-dimension HLLE flux
+  sweep, vector-potential evolution, and the `matter_t` glue that plugs
+  into GRTeclyn's `CCZ4RHSWithMatter`.
 - **`Examples/AlfvenWave/`** -- the large-amplitude circularly-polarized
   Alfven wave test from del Zanna et al. (2007) (arXiv:0704.3206, sec.
   4.1), as a worked initial-data example exercising the module above.
@@ -55,11 +57,14 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
 - **The stress-energy tensor** is likewise an external stub
   (`GRMHD_ComputeEMTensor`/`GRMHD_ComputeStressTensor4D` in the same
   file).
-- **Con2prim/prim2con** go through RePrimAnd's actual C++ library
-  directly (`GRHydroCon2Prim.hpp`/`.cpp`), following the pattern
-  documented in [`planning/asterx_reprimand_con2prim.md`](planning/asterx_reprimand_con2prim.md),
-  made the primary path here (unlike AsterX, where the equivalent code
-  exists but isn't part of the default build).
+- **Con2prim/prim2con** are in-house (`GRHydroCon2Prim.hpp`/`.cpp`,
+  `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`) -- no longer a RePrimAnd
+  dependency. Implements the same Kastaun, Kalinani & Ohme (2021)
+  algorithm RePrimAnd itself uses, and is `AMREX_GPU_HOST_DEVICE`-callable
+  (RePrimAnd's own API was host-only). See
+  [`planning/grete_reprimand_replacement_plan.md`](planning/grete_reprimand_replacement_plan.md)
+  for the full rationale, precedent (AsterX independently ported the same
+  algorithm natively), and validation.
 - **The vector potential** `Avec`/scalar potential `Psi` are evolved
   directly via AFD's own derivative kernels rather than Spritz/AsterX's
   staggered flux-CT scheme, since their evolution equations are smooth
@@ -81,15 +86,15 @@ Declared in `Source/GRMHD/GRMHDExternal.hpp` and stubbed with
 
 ## Building
 
-Expects sibling checkouts of GRTeclyn and AMReX, and a built+installed
-RePrimAnd, at `../GRTeclyn`, `../amrex`, `../RePrimAnd/install` relative to
-this repository (override via `GRTECLYN_HOME`/`AMREX_HOME`/
-`REPRIMAND_HOME`):
+Expects sibling checkouts of GRTeclyn and AMReX at `../GRTeclyn`,
+`../amrex` relative to this repository (override via
+`GRTECLYN_HOME`/`AMREX_HOME`; passing them explicitly on the command
+line is more reliable than relying on the `GNUmakefile`'s built-in
+guesses):
 
 ```bash
 cd Examples/AlfvenWave
-make -j4
+make -j4 GRTECLYN_HOME=<path> AMREX_HOME=<path>
 ```
 
-This has not been tried against a real checkout of any of those three
-dependencies -- see the Status section above.
+RePrimAnd is **not** required (see the con2prim/prim2con entry above).

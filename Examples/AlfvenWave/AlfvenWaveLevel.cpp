@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void AlfvenWaveLevel::variableSetUp() { stateVariableSetUp(); }
+void AlfvenWaveLevel::variableSetUp() { state_variable_set_up(); }
 
 void AlfvenWaveLevel::ensure_aux_multifabs()
 {
@@ -233,11 +233,11 @@ void AlfvenWaveLevel::initData()
     }
 }
 
-void AlfvenWaveLevel::specificEvalRHS(amrex::MultiFab &a_soln,
+void AlfvenWaveLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
                                       amrex::MultiFab &a_rhs,
                                       const double /*a_time*/)
 {
-    BL_PROFILE("AlfvenWaveLevel::specificEvalRHS");
+    BL_PROFILE("AlfvenWaveLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

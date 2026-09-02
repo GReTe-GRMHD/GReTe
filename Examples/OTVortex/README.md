@@ -44,8 +44,10 @@ cd Examples/OTVortex
 make -j
 ```
 
-Same `GRTECLYN_HOME` / `AMREX_HOME` / `REPRIMAND_HOME` lookup as
+Same `GRTECLYN_HOME` / `AMREX_HOME` lookup as
 `Examples/Balsara/GNUmakefile` / `Examples/AlfvenWave/GNUmakefile`.
+RePrimAnd is **not** required (con2prim is in-house, see
+`planning/grete_reprimand_replacement_plan.md`).
 
 ## Run
 
