@@ -46,7 +46,7 @@ xi_damping = 1.5
 # buffer to the (non-periodic) outer boundary. Low resolution
 # (48^3, dx ~ 0.83, ~10 cells across R_isotropic), a smoke/stability
 # check, not a converged run; see README.md. ----
-amr.n_cell           = 48 48 48
+amr.n_cell           = 96 96 96
 amr.max_level        = 0
 amr.blocking_factor  = 8
 amr.n_proper         = 2
