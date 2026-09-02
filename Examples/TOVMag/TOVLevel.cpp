@@ -11,6 +11,7 @@
 #include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
 #include "GRMHDExternal.hpp"
+#include "GRMHDPrimitiveOutput.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
@@ -21,7 +22,11 @@
 
 using namespace amrex;
 
-void TOVLevel::variableSetUp() { stateVariableSetUp(); }
+void TOVLevel::variableSetUp()
+{
+    stateVariableSetUp();
+    GRMHDPrimitiveOutput::set_up(state_index);
+}
 
 void TOVLevel::ensure_aux_multifabs()
 {

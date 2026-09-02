@@ -6,7 +6,7 @@
  */
 
 // Our includes
-#include "DefaultLevelBld.hpp"
+#include "DefaultLevelFactory.hpp"
 #include "GRParmParse.hpp"
 #include "SetupFunctions.hpp"
 #include "SimulationParameters.hpp"
@@ -27,9 +27,9 @@ int runGRTeclyn()
 
     amrex::Print() << "Now running a static TOV neutron star\n";
 
-    DefaultLevelBld<TOVLevel> tov_level_bld;
+    DefaultLevelFactory<TOVLevel> tov_level_bld;
 
-    GRAmr amr(&tov_level_bld);
+    GRAMR amr(&tov_level_bld);
 
     amrex::Real stop_time{};
     pp.get("evolution.stop_time", stop_time);
