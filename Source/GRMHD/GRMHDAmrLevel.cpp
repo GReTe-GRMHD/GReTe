@@ -11,8 +11,38 @@
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
 #include "StateVariables.hpp"
+#include <AMReX_Interpolater.H>
+#include <AMReX_StateDescriptor.H>
 
 using namespace amrex;
+
+void GRMHDAmrLevel::state_variable_set_up()
+{
+    // Unchanged: BCs, ghost width, names, and the project-wide default
+    // interpolater (cell_quartic_interp) for every component; see
+    // this function's declaration in GRMHDAmrLevel.hpp for why the rest
+    // of this function then overrides part of that.
+    GRAmrLevel::state_variable_set_up();
+
+    // desc_lst is a *static* protected member of amrex::AmrLevel (see
+    // AMReX_AmrLevel.H), inherited all the way down to here, GRAmrLevel
+    // already writes to it directly the same way, no GRTeclyn changes
+    // needed for this to work.
+    const StateDescriptor &desc = desc_lst[state_index];
+
+    // Re-register the matter-sector component range with the same
+    // name/BC/boundary-fill GRAmrLevel::state_variable_set_up() just set
+    // (read back via the accessors below), but with an explicit
+    // interpolater override. StateDescriptor::setComponent() is a plain
+    // per-component overwrite (see AMReX_StateDescriptor.cpp), safe to
+    // call again for components already configured by the line above.
+    for (int icomp = NUM_CCZ4_VARS; icomp < NUM_VARS; ++icomp)
+    {
+        desc_lst.setComponent(state_index, icomp, desc.name(icomp),
+                              desc.getBC(icomp), desc.bndryFill(icomp),
+                              &cell_cons_interp);
+    }
+}
 
 void GRMHDAmrLevel::ensure_aux_multifabs()
 {
