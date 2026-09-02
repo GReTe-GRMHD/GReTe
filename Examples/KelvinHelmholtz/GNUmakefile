@@ -45,12 +45,12 @@ CEXE_headers += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.hpp)))
 CEXE_headers += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.impl.hpp)))
 VPATH_LOCATIONS += $(src_dirs)
 INCLUDE_LOCATIONS += $(realpath .) $(src_dirs)  \
-                     $(HOMEBREW_BOOST_PREFIX)/include \
-                     $(HOMEBREW_GSL_PREFIX)/include \
-                     $(HOMEBREW_HDF5_PREFIX)/include
+                     $(if $(HOMEBREW_BOOST_PREFIX),$(wildcard $(HOMEBREW_BOOST_PREFIX)/include)) \
+                     $(if $(HOMEBREW_GSL_PREFIX),$(wildcard $(HOMEBREW_GSL_PREFIX)/include)) \
+                     $(if $(HOMEBREW_HDF5_PREFIX),$(wildcard $(HOMEBREW_HDF5_PREFIX)/include))
 LIBRARY_LOCATIONS +=  \
-                     $(wildcard $(HOMEBREW_BOOST_PREFIX)/lib) \
-                     $(wildcard $(HOMEBREW_GSL_PREFIX)/lib) \
-                     $(wildcard $(HOMEBREW_HDF5_PREFIX)/lib)
+                     $(if $(HOMEBREW_BOOST_PREFIX),$(wildcard $(HOMEBREW_BOOST_PREFIX)/lib)) \
+                     $(if $(HOMEBREW_GSL_PREFIX),$(wildcard $(HOMEBREW_GSL_PREFIX)/lib)) \
+                     $(if $(HOMEBREW_HDF5_PREFIX),$(wildcard $(HOMEBREW_HDF5_PREFIX)/lib))
 
 include $(GRTECLYN_HOME)/Tools/GNUMake/Make.rules
