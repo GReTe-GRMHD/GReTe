@@ -8,8 +8,8 @@
 #ifndef OTVORTEXLEVEL_HPP_
 #define OTVORTEXLEVEL_HPP_
 
-#include "DefaultLevelBld.hpp"
-#include "GRAmrLevel.hpp"
+#include "DefaultLevelFactory.hpp"
+#include "GRAMRLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
@@ -21,17 +21,17 @@
 //! Examples/AlfvenWave/AlfvenWaveLevel.hpp do; the only difference
 //! between the three Level classes is which initial-data functor
 //! initData() constructs.
-class OTVortexLevel : public GRAmrLevel
+class OTVortexLevel : public GRAMRLevel
 {
-    friend class DefaultLevelBld<OTVortexLevel>;
-    using GRAmrLevel::GRAmrLevel;
+    friend class DefaultLevelFactory<OTVortexLevel>;
+    using GRAMRLevel::GRAMRLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,

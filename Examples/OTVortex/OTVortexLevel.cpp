@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void OTVortexLevel::variableSetUp() { state_variable_set_up(); }
+void OTVortexLevel::variableSetUp() { stateVariableSetUp(); }
 
 void OTVortexLevel::ensure_aux_multifabs()
 {
@@ -224,11 +224,11 @@ void OTVortexLevel::initData()
     }
 }
 
-void OTVortexLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
+void OTVortexLevel::specificEvalRHS(amrex::MultiFab &a_soln,
                                     amrex::MultiFab &a_rhs,
                                     const double /*a_time*/)
 {
-    BL_PROFILE("OTVortexLevel::specific_eval_rhs");
+    BL_PROFILE("OTVortexLevel::specificEvalRHS");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

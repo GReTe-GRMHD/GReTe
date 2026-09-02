@@ -6,7 +6,7 @@
  */
 
 // Our includes
-#include "DefaultLevelBld.hpp"
+#include "DefaultLevelFactory.hpp"
 #include "GRParmParse.hpp"
 #include "SetupFunctions.hpp"
 #include "SimulationParameters.hpp"
@@ -27,9 +27,9 @@ int runGRTeclyn()
 
     amrex::Print() << "Now running a special-relativistic Orszag-Tang vortex\n";
 
-    DefaultLevelBld<OTVortexLevel> otvortex_level_bld;
+    DefaultLevelFactory<OTVortexLevel> otvortex_level_bld;
 
-    GRAmr amr(&otvortex_level_bld);
+    GRAMR amr(&otvortex_level_bld);
 
     amrex::Real stop_time{};
     pp.get("evolution.stop_time", stop_time);

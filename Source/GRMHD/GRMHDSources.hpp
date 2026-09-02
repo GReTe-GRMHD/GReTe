@@ -15,16 +15,19 @@
 //! sourced from the GRHydro thornguide's own derivation, which Spritz's
 //! papers cite but do not reproduce):
 //!
-//!   (S_{S_k})_j = T^{00}(1/2 beta^l beta^m d_j gamma_lm - alpha d_j alpha)
+//!   (S_{S_k})_j = alpha [ T^{00}(1/2 beta^l beta^m d_j gamma_lm - alpha d_j alpha)
 //!                 + T^{0i} beta^l d_j gamma_il + T^0_i d_j beta^i
-//!                 + 1/2 T^{lm} d_j gamma_lm
+//!                 + 1/2 T^{lm} d_j gamma_lm ]
 //!   S_tau = alpha [ T^{00}(beta^i beta^j K_ij - beta^i d_i alpha)
 //!                   + T^{0i}(-d_i alpha + 2 beta^j K_ij) + T^{ij} K_ij ]
 //!
-//! Only spatial derivatives of alpha, beta^i, gamma_ij (all already grid
-//! functions via ADMBaseX/CCZ4) and the extrinsic curvature K_ij are
-//! needed; no time derivatives of the metric, and (per the plan) added
-//! once per cell, not once per sweep direction (see GRMHDFluxes.hpp).
+//! The overall `alpha` in (S_{S_k})_j comes from sqrt(-g) = alpha*sqrt(gamma)
+//! in the general conservative form. Tests/GRMHD/test_grmhd_sources.cpp
+//! checks the sources against RAKI's (Raki_Sources.cc).
+//!
+//! Only spatial derivatives of alpha, beta^i and gamma_ij and the extrinsic
+//! curvature K_ij are needed. The sources are added once per cell, not once
+//! per sweep direction.
 namespace GRMHDSources
 {
 
@@ -73,14 +76,24 @@ add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
     {
         amrex::Real s = 0.0;
         amrex::Real bb_dgamma = 0.0;
+        amrex::Real b_dbeta = 0.0; // beta^l d_j(beta^l), lowered via gamma_lm
         for (int l = 0; l < 3; ++l)
         {
             for (int m = 0; m < 3; ++m)
             {
                 bb_dgamma += beta[l] * beta[m] * d.dgamma[j][l][m];
             }
+            amrex::Real beta_low_l = 0.0;
+            for (int m = 0; m < 3; ++m)
+            {
+                beta_low_l += gamma_lower[l][m] * beta[m];
+            }
+            b_dbeta += beta_low_l * d.dbeta[j][l];
         }
-        s += T.T00 * (0.5 * bb_dgamma - metric.alpha * d.dalpha[j]);
+        // d_j(g_00) = d_j(beta_l beta^l) - 2 alpha d_j(alpha), with
+        // d_j(beta_l beta^l) = (d_j gamma_lm) beta^l beta^m + 2 beta_l d_j(beta^l).
+        // The second piece is T00 * b_dbeta below.
+        s += T.T00 * (0.5 * bb_dgamma + b_dbeta - metric.alpha * d.dalpha[j]);
 
         for (int i = 0; i < 3; ++i)
         {
@@ -103,7 +116,10 @@ add_geometric_sources(const GRMHDPrimState &prim, const GRMetricState &metric,
         }
         s += 0.5 * Tlm_dgamma;
 
-        rhs_out[j] += s;
+        // The full source is (1/2) alpha sqrt(gamma) T^{mu nu} d_j g_{mu nu}
+        // and `s` is the T^{mu nu} d_j g_{mu nu} bracket, so multiply by
+        // alpha. The caller supplies sqrt(gamma).
+        rhs_out[j] += metric.alpha * s;
     }
 
     // Energy source.
