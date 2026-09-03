@@ -22,11 +22,9 @@ a matter module built on GRTeclyn's AMReX-native CCZ4 core.
 **GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann)
 (1901-1984), a German mathematician and philosopher of physics. In 1935 she
 gave the first published rebuttal of von Neumann's 1932 "no hidden
-variables" proof, correctly identifying the hidden assumption that let von
-Neumann rule out hidden-variable theories of quantum mechanics, three
-decades before Bell's theorem made the same point and got the credit.
-Her work was largely ignored during her lifetime and only recognised
-posthumously.
+variables" proof, correctly identifying the hidden assumption behind it,
+work that went largely unrecognised during her lifetime and was only
+appreciated decades later.
 
 The name is a play on both her first name and the "GR" (general
 relativity) that this code adds matter to.
