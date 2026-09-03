@@ -25,7 +25,8 @@ int runGRTeclyn()
         return 0;
     }
 
-    amrex::Print() << "Now running a binary neutron star (Cowling, LORENE ID)\n";
+    amrex::Print() << "Now running a binary neutron star (LORENE Bin_NS "
+                      "initial data, dynamical spacetime)\n";
 
     DefaultLevelBld<BNSLevel> bns_level_bld;
 

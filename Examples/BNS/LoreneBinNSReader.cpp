@@ -20,11 +20,15 @@
 #include "LoreneBinNSReader.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #ifdef HAVE_LORENE
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <bin_ns.h>
 
 // Bin_NS.cc:21-23: define the namespace for old LORENE revisions that
@@ -34,6 +38,47 @@
 // both old and modern LORENE.
 namespace Lorene {}
 using namespace Lorene;
+
+namespace
+{
+//! LORENE's Bin_NS constructor unconditionally dumps a ~40-line metadata
+//! block to stdout on every call.  fill_level() reads once per (grown)
+//! box per rank, so a multi-box run prints it hundreds of times.  This
+//! RAII guard redirects fd 1 to /dev/null for the duration of the read;
+//! genuine errors still go through the exception path / stderr.  Set
+//! GRETE_LORENE_VERBOSE=1 to keep the block (e.g. to eyeball the ID).
+class StdoutSilencer
+{
+  public:
+    StdoutSilencer()
+    {
+        if (const char *v = std::getenv("GRETE_LORENE_VERBOSE"))
+            if (v[0] == '1')
+                return;
+        std::fflush(stdout);
+        m_saved   = ::dup(1);
+        m_devnull = ::open("/dev/null", O_WRONLY);
+        if (m_saved >= 0 && m_devnull >= 0)
+            ::dup2(m_devnull, 1);
+    }
+    ~StdoutSilencer()
+    {
+        if (m_saved < 0)
+            return;
+        std::fflush(stdout);
+        ::dup2(m_saved, 1);
+        ::close(m_saved);
+        if (m_devnull >= 0)
+            ::close(m_devnull);
+    }
+    StdoutSilencer(const StdoutSilencer &)            = delete;
+    StdoutSilencer &operator=(const StdoutSilencer &) = delete;
+
+  private:
+    int m_saved   = -1;
+    int m_devnull = -1;
+};
+} // namespace
 #endif
 
 namespace bns
@@ -68,7 +113,9 @@ LoreneBinNSData read_lorene_bin_ns(int npoints, const double *x_km,
 
     try
     {
-        // Bin_NS.cc:123: spectral evaluation at the given points.
+        // Bin_NS.cc:123: spectral evaluation at the given points.  The
+        // silencer swallows LORENE's per-call stdout metadata dump.
+        StdoutSilencer const lorene_quiet;
         Bin_NS bin_ns(npoints, x_km, y_km, z_km, filename);
 
         // Bin_NS.cc:157

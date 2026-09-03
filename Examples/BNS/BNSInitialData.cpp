@@ -78,6 +78,60 @@ void BNSInitialData::fill_level(const params_t &pp,
     }
 
     // ---------------------------------------------------------------
+    // One-shot diagnostic (first fill_level call only, rank 0): echo the
+    // system-level metadata LORENE hands back when the Bin_NS file is
+    // read (orbital frequency, separation, masses, per-star radii and
+    // the resulting star centres in this run's grid), so the initial
+    // data can be sanity-checked once. Never printed again after the
+    // first call, and no per-point field table.
+    // ---------------------------------------------------------------
+    static std::once_flag s_bns_id_probe_once;
+    std::call_once(s_bns_id_probe_once,
+                   [&]
+                   {
+                       if (amrex::ParallelDescriptor::MyProc() != 0)
+                           return;
+
+                       double o[1] = {0.0};
+                       const bns::LoreneBinNSData m0 = bns::read_lorene_bin_ns(
+                           1, o, o, o, pp.id_file.c_str());
+                       const double half = 0.5 * m0.dist_mass / cu; // code units
+                       const double r1 = std::max({m0.rad1_x_comp, m0.rad1_y,
+                                                   m0.rad1_z, m0.rad1_x_opp}) /
+                                         cu;
+                       const double r2 = std::max({m0.rad2_x_comp, m0.rad2_y,
+                                                   m0.rad2_z, m0.rad2_x_opp}) /
+                                         cu;
+
+                       amrex::Print()
+                           << "\n==== BNS LORENE initial data (one-shot probe) ===="
+                           << "\n  id_file        : " << pp.id_file
+                           << "\n  omega          : " << m0.omega
+                           << " rad/s        (orbital angular frequency)"
+                           << "\n  dist / dist_m  : " << m0.dist << " / "
+                           << m0.dist_mass << " km"
+                           << "\n  half-sep       : " << half
+                           << " code length  (" << 0.5 * m0.dist_mass << " km)"
+                           << "\n  M_b (1 / 2)    : " << m0.mass1_b << " / "
+                           << m0.mass2_b << " Msun"
+                           << "\n  M_ADM / J      : " << m0.mass_adm << " Msun  / "
+                           << m0.angu_mom
+                           << "\n  R_star (1 / 2) : " << r1 << " / " << r2
+                           << " code length"
+                           << "\n  poly 1 (G,K)   : " << m0.gamma_poly1 << " / "
+                           << m0.kappa_poly1
+                           << "\n  poly 2 (G,K)   : " << m0.gamma_poly2 << " / "
+                           << m0.kappa_poly2
+                           << "\n  eos used here  : gamma=" << pp.eos_gamma
+                           << "  k=" << pp.eos_k << "  rho_atmo=" << pp.rho_atmo
+                           << "\n  star 1 centre  : (" << sf.x_c1 << ", 0, 0)"
+                           << " code  (" << sf.x_c1 * cu << " km)"
+                           << "\n  star 2 centre  : (" << sf.x_c2 << ", 0, 0)"
+                           << " code  (" << sf.x_c2 * cu << " km)"
+                           << "\n==== end BNS LORENE probe ====\n\n";
+                   });
+
+    // ---------------------------------------------------------------
     // Box loop 1: LORENE read + ADM->CCZ4 + primitives + seed Avec.
     // Host-only: the LORENE bridge returns std::vector, so a plain
     // nested loop (as in TOVLevel::initData), not amrex::ParallelFor.

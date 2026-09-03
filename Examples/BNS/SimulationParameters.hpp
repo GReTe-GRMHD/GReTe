@@ -53,9 +53,6 @@ class SimulationParameters
 
         amrex::Real xi_damping = 1.5;
         pp.queryAdd("xi_damping", xi_damping);
-
-        int fixed_spacetime = 1;
-        pp.queryAdd("fixed_spacetime", fixed_spacetime);
     }
 
     static BNSInitialData::params_t initial_params()
@@ -139,17 +136,6 @@ class SimulationParameters
         pp.get("con2prim_acc", params.acc);
         pp.get("con2prim_max_iter", params.max_iter);
         return params;
-    }
-
-    //! Whether to hold the spacetime fixed (the Cowling approximation).
-    //! True for the BNS Cowling milestone: the fluid + magnetic field are
-    //! evolved on the fixed LORENE background.
-    static bool fixed_spacetime()
-    {
-        int value = 1;
-        amrex::ParmParse pp;
-        pp.query("fixed_spacetime", value);
-        return value != 0;
     }
 
     static amrex::Real xi_damping()
