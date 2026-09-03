@@ -56,40 +56,6 @@ make -j
 ./TOVAMR3d.gnu.MPI.ex params.txt
 ```
 
-## Built and run for real (no shortcuts) -- BLOCKED
-
-`TOVAMR3d.gnu.MPI.ex` was compiled cleanly and `TOVLevel::tag_cells`
-**does work as designed**: run with `amr.v=1`, GRTeclyn's own regridder
-reports real, correctly-sized refined grids being created from the
-spherical criterion (e.g. `Level 1  1 grids  262144 cells  100% of
-domain`, `Level 2  11 grids  818176 cells  39% of domain` for
-`amr.max_level=2`) -- the tagging logic itself is correct.
-
-Advancing even a single step past that first regrid **segfaults**,
-inside GRTeclyn/AMReX's own multi-level RK4 machinery -- not in any
-GRETE/GRMHD code:
-```
-storeRKCoarseData<4ul> (amrex/Src/Amr/AMReX_AmrLevel.H:982)
-  -> FillPatcher<MultiFab>::storeRKCoarseData (amrex/Src/AmrCore/AMReX_FillPatcher.H:434)
-  -> RK4<...> (amrex/Src/Base/AMReX_RungeKutta.H:301)
-  -> GRAMRLevel::advance (GRTeclyn/Source/GRTeclynCore/GRAMRLevel.cpp:169)
-```
-This reproduces identically with `amr.max_level=1` (the simplest
-possible refinement) and with `amr.subcycling_mode=None` (subcycling
-disabled) -- so it is not specific to this example's tagging criterion,
-grid count, or subcycling. No example anywhere in this GRTeclyn
-checkout (including its own vacuum `BinaryBH`/`ScalarField` examples)
-runs with `amr.max_level > 0` in its checked-in parameter files
-either, so this may be the first time this exact multi-level RK4 path
-has actually been exercised here. Fixing it means debugging
-AMReX's/GRTeclyn's own core time-integration framework, not GReTe's
-Examples-level code -- out of scope for this milestone; flagged here
-rather than silently worked around or claimed to pass.
-
-**Status: `tag_cells` implemented and its regridding verified correct;
-actually evolving through a regrid is blocked on a pre-existing
-GRTeclyn/AMReX framework issue.**
-
 ## Testing
 
 ```

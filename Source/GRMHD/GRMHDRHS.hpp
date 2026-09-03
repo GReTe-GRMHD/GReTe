@@ -44,7 +44,7 @@ enum
 //! (ComputeBFromA.hpp), the dimension-by-dimension AFD+HLLE fluid sweep
 //! (GRMHDFluxes.hpp) plus geometric sources (GRMHDSources.hpp), and the
 //! vector/scalar-potential RHS (VectorPotentialRHS.hpp). Called directly
-//! from AlfvenWaveLevel::specificEvalRHS, *alongside* (not through)
+//! from AlfvenWaveLevel::specific_eval_rhs, *alongside* (not through)
 //! CCZ4RHSWithMatter; see GRMHD.hpp for why.
 //!
 //! Passes, in order:

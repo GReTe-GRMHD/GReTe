@@ -18,7 +18,7 @@
 //! pieces exactly as Examples/AlfvenWave/AlfvenWaveLevel.hpp does -- the
 //! only difference between the Level classes is which initial-data
 //! functor initData() constructs. Uses the real GRAmrLevel/DefaultLevelBld
-//! API (snake_case hooks), not the GRAMRLevel/DefaultLevelFactory API that
+//! API (snake_case hooks), not the GRAmrLevel/DefaultLevelBld API that
 //! some other Examples/ subdirectories reference but that does not exist
 //! anywhere in GRTeclyn/GReTe yet.
 class KelvinHelmholtzLevel : public GRAmrLevel

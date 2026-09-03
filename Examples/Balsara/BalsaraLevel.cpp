@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void BalsaraLevel::variableSetUp() { stateVariableSetUp(); }
+void BalsaraLevel::variableSetUp() { state_variable_set_up(); }
 
 void BalsaraLevel::ensure_aux_multifabs()
 {
@@ -222,11 +222,11 @@ void BalsaraLevel::initData()
     }
 }
 
-void BalsaraLevel::specificEvalRHS(amrex::MultiFab &a_soln,
+void BalsaraLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
                                    amrex::MultiFab &a_rhs,
                                    const double /*a_time*/)
 {
-    BL_PROFILE("BalsaraLevel::specificEvalRHS");
+    BL_PROFILE("BalsaraLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

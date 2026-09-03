@@ -6,7 +6,7 @@
  */
 
 // Our includes
-#include "DefaultLevelFactory.hpp"
+#include "DefaultLevelBld.hpp"
 #include "GRParmParse.hpp"
 #include "SetupFunctions.hpp"
 #include "SimulationParameters.hpp"
@@ -27,9 +27,9 @@ int runGRTeclyn()
 
     amrex::Print() << "Now running a binary neutron star (Cowling, LORENE ID)\n";
 
-    DefaultLevelFactory<BNSLevel> bns_level_bld;
+    DefaultLevelBld<BNSLevel> bns_level_bld;
 
-    GRAMR amr(&bns_level_bld);
+    GRAmr amr(&bns_level_bld);
 
     amrex::Real stop_time{};
     pp.get("evolution.stop_time", stop_time);

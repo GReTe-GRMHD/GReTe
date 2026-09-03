@@ -6,7 +6,7 @@
  */
 
 // Our includes
-#include "DefaultLevelFactory.hpp"
+#include "DefaultLevelBld.hpp"
 #include "GRParmParse.hpp"
 #include "SetupFunctions.hpp"
 #include "SimulationParameters.hpp"
@@ -27,9 +27,9 @@ int runGRTeclyn()
 
     amrex::Print() << "Now running a Balsara relativistic-MHD shock-tube test\n";
 
-    DefaultLevelFactory<BalsaraLevel> balsara_level_bld;
+    DefaultLevelBld<BalsaraLevel> balsara_level_bld;
 
-    GRAMR amr(&balsara_level_bld);
+    GRAmr amr(&balsara_level_bld);
 
     amrex::Real stop_time{};
     pp.get("evolution.stop_time", stop_time);

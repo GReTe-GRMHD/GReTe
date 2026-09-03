@@ -56,16 +56,12 @@ geometry.is_periodic = 0 0 0
 boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
 boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
 
-# ---- dynamical spacetime: the "GR, fully coupled: TOV" milestone.
-# The star's initial data is an exact static solution (Examples/TOV/),
-# but now CCZ4 actually evolves lapse/shift/h_ij/K/A_ij from it via
-# IntegratedMovingPunctureGauge, with matter back-reaction
-# (GRMHD_ComputeEMTensor -> CCZ4 source terms) switched on; this
-# fixed_spacetime=0 branch of specificEvalRHS exists in every prior
-# fixed-spacetime example's code but has never been exercised live
-# until this one. The expected result: the star should stay in
-# (approximate, at this coarse resolution) equilibrium rather than
-# collapsing or exploding, the standard first test of a coupled
+# ---- dynamical spacetime. The star's initial data is an exact static
+# solution (Examples/TOV/); CCZ4 evolves lapse/shift/h_ij/K/A_ij from it
+# via IntegratedMovingPunctureGauge, with matter back-reaction
+# (GRMHD_ComputeEMTensor -> CCZ4 source terms) switched on. The star
+# should stay in (approximate, at this coarse resolution) equilibrium
+# rather than collapse or explode, the standard test of a coupled
 # matter+CCZ4 evolution.
 fixed_spacetime = 0
 

@@ -64,7 +64,7 @@ First attempt used `tov_rho_atmo = con2prim_rho_atmo = 1e-13`/`1e-11`
 to atmosphere resolved over only ~1-2 cells at this coarse resolution
 near the steep TOV surface) -- this genuinely failed: repeated
 `con2prim` recovery failures and eventually a NaN abort in
-`GRAMRLevel::post_timestep`. Exactly the risk
+`GRAmrLevel::post_timestep`. Exactly the risk
 `Examples/BNS/params.txt` flagged ("con2prim has not been asked to
 recover a state anywhere near a real stellar surface"). Fixed by
 matching `tov_rho_atmo = con2prim_rho_atmo = 1e-7` (params.txt has the

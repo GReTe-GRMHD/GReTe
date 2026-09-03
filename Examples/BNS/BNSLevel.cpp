@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void BNSLevel::variableSetUp() { stateVariableSetUp(); }
+void BNSLevel::variableSetUp() { state_variable_set_up(); }
 
 void BNSLevel::ensure_aux_multifabs()
 {
@@ -112,10 +112,10 @@ void BNSLevel::initData()
                                *m_metric_mf, *m_curv_mf, Geom(), *m_con2prim);
 }
 
-void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+void BNSLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                                const double /*a_time*/)
 {
-    BL_PROFILE("BNSLevel::specificEvalRHS");
+    BL_PROFILE("BNSLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);
