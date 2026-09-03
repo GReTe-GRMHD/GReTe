@@ -26,9 +26,6 @@ variables" proof, correctly identifying the hidden assumption behind it,
 work that went largely unrecognised during her lifetime and was only
 appreciated decades later.
 
-The name is a play on both her first name and the "GR" (general
-relativity) that this code adds matter to.
-
 </td>
 </tr>
 </table>
