@@ -129,10 +129,16 @@ void KelvinHelmholtzLevel::initData()
     // Avec is identically zero here (see KelvinHelmholtzInitialData.hpp),
     // so this reduces to broadcasting grmhd.B_background = (Bx0, 0, 0)
     // set by params_2d.txt/params_3d.txt.
+    // Valid box only: ComputeBFromA::curl's stencil reaches
+    // -AFDAO5::afd_deriv_reach_lo..+AFDAO5::afd_deriv_reach_hi (5,4), so
+    // any grown box would read past the evolution.num_ghosts=5 ghost
+    // cells. The prim2con pass below reads only the valid box, and
+    // GRMHD_RecoverPrimitives recomputes B on every RHS evaluation (see
+    // GRMHDRHS.cpp), so nothing downstream needs B outside it.
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
-        const Box &bx                 = mfi.growntilebox(2);
+        const Box &bx                 = mfi.tilebox();
         const Array4<const Real> &state = state_new.const_array(mfi);
         const Array4<Real> &prim      = m_prim_mf->array(mfi);
         ParallelFor(bx,
