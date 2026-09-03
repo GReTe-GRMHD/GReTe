@@ -1,0 +1,96 @@
+# 2-D magnetized Kelvin-Helmholtz instability test.
+#
+# Density/velocity profile and y-velocity seed perturbation: McNally, Lyra
+# & Passy (2012, ApJS 201, 18, arXiv:1111.1764), Sec. II, Eqs. 1-5 -- see
+# KelvinHelmholtzInitialData.hpp for the full derivation and how the
+# uniform field kh_Bx0 is added on top (not part of that reference, which
+# is purely hydrodynamic; grounded instead in Obergaulinger, Aloy &
+# Mueller 2010, arXiv:1003.6031 -- see below).
+#
+# This is a smoke/qualitative run at a modest resolution (256x256), not a
+# convergence study -- McNally et al. used 128^2/256^2/512^2 in their own
+# comparison. Runs with fixed_spacetime=1 (special-relativistic, no
+# metric back-reaction), same convention as Examples/OTVortex and
+# Examples/Balsara.
+
+# ---- profile: reference values (arXiv:1111.1764 Sec. II) ----
+kh_rho1         = 1.0
+kh_rho2         = 2.0
+kh_U1           = 0.5
+kh_U2           = -0.5
+kh_press0       = 2.5
+kh_smoothing_L  = 0.025
+kh_vy_amplitude = 0.01
+kh_mode         = 2
+# Not part of the reference: no random 3-D symmetry-breaking
+# perturbation is seeded here (this is the genuinely 2-D test, just
+# extruded over a thin z slab -- see Examples/KelvinHelmholtz/params_3d.txt
+# for the seeded 3-D case). xi_rnd=0 makes it vanish identically
+# (Obergaulinger, Aloy & Mueller 2010, Eq. 17).
+kh_xi_rnd       = 0.0
+kh_adiab_gamma  = 1.6666666666666667
+
+# ---- magnetization: uniform field along the flow (x) direction, with
+# strength set to target an Alfven number A = U0/c_A = 50 (U0 = U1-U2 = 1,
+# c_A = kh_Bx0/sqrt(kh_rho1)), i.e. kh_Bx0 = U0*sqrt(rho1)/A = 0.02 --
+# one of the weak/intermediate field values tabulated by Obergaulinger,
+# Aloy & Mueller (2010, arXiv:1003.6031, Tables 3 and 5), safely above
+# their A<~2 stabilization threshold (Chandrasekhar 1961) so the
+# instability still grows and amplifies the field rather than being
+# suppressed outright. Increase kh_Bx0 (decrease A) to probe MHD
+# suppression of the KH growth rate -- must equal grmhd.B_background's
+# x-component below (see KelvinHelmholtzInitialData.hpp). ----
+kh_Bx0 = 0.02
+grmhd.B_background = 0.02 0.0 0.0
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 1.6666666666666667
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: doubly-periodic [0,1)x[0,1) in x,y (periodic in y is
+# required -- the shear-layer profile is built to close smoothly across
+# the y boundary, see KelvinHelmholtzInitialData.hpp), thin periodic z
+# slab (same "2-D via a thin 3-D slab" convention as
+# Examples/OTVortex/params.txt). dx=dy=dz is required by Coordinates.hpp
+# (a single cell size is used for all three directions). ----
+amr.n_cell           = 256 256 8
+amr.max_level        = 0
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 1.0 1.0 0.03125
+geometry.is_periodic = 1 1 1
+
+# ---- fixed (Cowling) spacetime -- special-relativistic test, posed on a
+# fixed Minkowski background ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1 means
+# the CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: run somewhat past McNally et al.'s own t=1.5 to see
+# the billows roll up, while staying well before t~2.5-3 where that
+# reference reports numerically-seeded secondary instabilities can start
+# to appear (Sec. IX) ----
+evolution.stop_time = 2.0
+evolution.max_steps = 100000
+amr.check_int       = -1
+amr.plot_int        = 20
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
+# path -- see Examples/AlfvenWave/params.txt for the same selector) ----
+grmhd.use_soton_afd = 1
