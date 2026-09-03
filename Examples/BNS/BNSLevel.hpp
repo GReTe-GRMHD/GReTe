@@ -9,14 +9,14 @@
 #define BNSLEVEL_HPP_
 
 #include "BNSInitialData.hpp"
-#include "DefaultLevelFactory.hpp"
-#include "GRAMRLevel.hpp"
+#include "DefaultLevelBld.hpp"
+#include "GRAmrLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for a binary neutron star with LORENE Meudon Bin_NS
+//! GRAmrLevel for a binary neutron star with LORENE Meudon Bin_NS
 //! initial data and a fully dynamical (CCZ4-evolved) spacetime; see
 //! BNSInitialData.hpp / LoreneBinNSReader.hpp,
 //! wiring together Source/GRMHD's pieces exactly as
@@ -25,17 +25,17 @@
 //! difference is initData(): the LORENE bridge is host-only (its
 //! interpolation tables are std::vector), so the fill is driven from
 //! plain nested loops rather than amrex::ParallelFor.
-class BNSLevel : public GRAMRLevel
+class BNSLevel : public GRAmrLevel
 {
-    friend class DefaultLevelFactory<BNSLevel>;
-    using GRAMRLevel::GRAMRLevel;
+    friend class DefaultLevelBld<BNSLevel>;
+    using GRAmrLevel::GRAmrLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,

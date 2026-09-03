@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void BalsaraLevel::variableSetUp() { stateVariableSetUp(); }
+void BalsaraLevel::variableSetUp() { state_variable_set_up(); }
 
 void BalsaraLevel::ensure_aux_multifabs()
 {
@@ -125,10 +125,15 @@ void BalsaraLevel::initData()
     // background + curl(Avec) -> prim_mf's Bvec, overwriting the analytic
     // Bvec BalsaraInitialData wrote directly, identical to
     // AlfvenWaveLevel::initData()'s pass, see that file's comment.
+    // Valid box only: ComputeBFromA::curl's stencil reaches
+    // -AFDAO5::afd_deriv_reach_lo..+AFDAO5::afd_deriv_reach_hi (5,4), so
+    // any grown box would read past the evolution.num_ghosts=5 ghost
+    // cells. The prim2con pass below reads only the valid box, so nothing
+    // downstream needs B outside it.
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
-        const Box &bx                 = mfi.growntilebox(2);
+        const Box &bx                 = mfi.tilebox();
         const Array4<const Real> &state = state_new.const_array(mfi);
         const Array4<Real> &prim      = m_prim_mf->array(mfi);
         ParallelFor(bx,
@@ -222,11 +227,11 @@ void BalsaraLevel::initData()
     }
 }
 
-void BalsaraLevel::specificEvalRHS(amrex::MultiFab &a_soln,
+void BalsaraLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
                                    amrex::MultiFab &a_rhs,
                                    const double /*a_time*/)
 {
-    BL_PROFILE("BalsaraLevel::specificEvalRHS");
+    BL_PROFILE("BalsaraLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

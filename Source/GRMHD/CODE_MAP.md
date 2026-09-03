@@ -286,7 +286,7 @@ F_num = F_HLLE  −  (dx²/24)·d1(G)  +  (7 dx⁴/5760)·d3(G)
 
 ### `GRMHDRHS.hpp` / `GRMHDRHS.cpp`
 The top-level driver `GRMHD_ComputeRHS` that ties everything together.
-Called directly from `AlfvenWaveLevel::specificEvalRHS`, *alongside* (not
+Called directly from `AlfvenWaveLevel::specific_eval_rhs`, *alongside* (not
 through) `CCZ4RHSWithMatter`. Four passes: (1) device: `B = background +
 curl(A)` into the primitive cache; (2) host: RePrimAnd con2prim fills
 `rho/press/eps/vel`; (3) device: AFD+HLLE fluid sweep + geometric sources

@@ -21,7 +21,7 @@
 
 using namespace amrex;
 
-void OTVortexLevel::variableSetUp() { stateVariableSetUp(); }
+void OTVortexLevel::variableSetUp() { state_variable_set_up(); }
 
 void OTVortexLevel::ensure_aux_multifabs()
 {
@@ -126,10 +126,15 @@ void OTVortexLevel::initData()
     // Bvec OTVortexInitialData wrote directly, identical to
     // AlfvenWaveLevel::initData()'s / BalsaraLevel::initData()'s pass.
     // grmhd.B_background is 0 0 0 for OT vortex (see OTVortexInitialData.hpp).
+    // Valid box only: ComputeBFromA::curl's stencil reaches
+    // -AFDAO5::afd_deriv_reach_lo..+AFDAO5::afd_deriv_reach_hi (5,4), so
+    // any grown box would read past the evolution.num_ghosts=5 ghost
+    // cells. The prim2con pass below reads only the valid box, so nothing
+    // downstream needs B outside it.
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
-        const Box &bx                 = mfi.growntilebox(2);
+        const Box &bx                 = mfi.tilebox();
         const Array4<const Real> &state = state_new.const_array(mfi);
         const Array4<Real> &prim      = m_prim_mf->array(mfi);
         ParallelFor(bx,
@@ -224,11 +229,11 @@ void OTVortexLevel::initData()
     }
 }
 
-void OTVortexLevel::specificEvalRHS(amrex::MultiFab &a_soln,
+void OTVortexLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
                                     amrex::MultiFab &a_rhs,
                                     const double /*a_time*/)
 {
-    BL_PROFILE("OTVortexLevel::specificEvalRHS");
+    BL_PROFILE("OTVortexLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

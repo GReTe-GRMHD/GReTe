@@ -8,19 +8,9 @@ on (`GRMHD_ComputeEMTensor` feeds the CCZ4 source terms). This is the
 standard test of a coupled matter+CCZ4 evolution: does the star stay in
 equilibrium, or does it collapse or blow up numerically.
 
-## Why this matters beyond TOV itself
-
-The `fixed_spacetime == 0` branch of `specificEvalRHS` has existed,
-verbatim, in every fixed-spacetime example in this repo (AlfvenWave,
-Balsara, OT vortex, TOV, TOVMag) since AlfvenWave was first written --
-but `fixed_spacetime` has defaulted to (and every params.txt has set)
-`1` in every one of them. This is the FIRST example in GReTe to
-actually run that branch live. It is also the direct predecessor of
-BNS Phase 3's dynamical-spacetime requirement
-(`../BNS/README.md`/`docs/specs/2026-08-31-bns-gallery-run-staged-design.md`):
-a single static star is the simplest possible case to find out whether
-the matter+CCZ4 coupling even works before asking it to hold up two
-orbiting stars.
+A single static star is the simplest case in which to check the
+matter+CCZ4 coupling before it has to hold up two orbiting stars in
+`../BNS/`.
 
 ## Build
 

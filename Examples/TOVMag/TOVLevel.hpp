@@ -8,14 +8,14 @@
 #ifndef TOVLEVEL_HPP_
 #define TOVLEVEL_HPP_
 
-#include "DefaultLevelFactory.hpp"
-#include "GRAMRLevel.hpp"
+#include "DefaultLevelBld.hpp"
+#include "GRAmrLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for a single static TOV neutron star (see
+//! GRAmrLevel for a single static TOV neutron star (see
 //! TOVInitialData.hpp / TOVSolver.hpp), wiring together Source/GRMHD's
 //! pieces exactly as Examples/Balsara/BalsaraLevel.hpp /
 //! Examples/AlfvenWave/AlfvenWaveLevel.hpp do. The only structural
@@ -23,17 +23,17 @@
 //! (its interpolation tables are std::vector, like the LORENE bridge in
 //! Examples/BNS), so it is called from a plain nested loop rather than
 //! amrex::ParallelFor.
-class TOVLevel : public GRAMRLevel
+class TOVLevel : public GRAmrLevel
 {
-    friend class DefaultLevelFactory<TOVLevel>;
-    using GRAMRLevel::GRAMRLevel;
+    friend class DefaultLevelBld<TOVLevel>;
+    using GRAmrLevel::GRAmrLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,

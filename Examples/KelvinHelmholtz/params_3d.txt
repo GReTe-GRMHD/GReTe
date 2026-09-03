@@ -1,0 +1,80 @@
+# 3-D magnetized Kelvin-Helmholtz instability test.
+#
+# Same base profile as Examples/KelvinHelmholtz/params_2d.txt (McNally,
+# Lyra & Passy 2012, arXiv:1111.1764, Sec. II), but run on a full [0,1)^3
+# periodic cube instead of a thin z slab, with a small random velocity
+# perturbation (kh_xi_rnd) added to all velocity components to break
+# translational symmetry in z, following Obergaulinger, Aloy & Mueller
+# (2010, arXiv:1003.6031) Eq. 17 -- their "small random perturbation"
+# regime (Sec. 5.1.2), so the billows develop genuinely 3-D structure
+# instead of being a 2-D pattern merely extruded along z. This technique
+# (unlike the profile itself) is not part of the McNally et al. reference.
+#
+# Substantially more expensive than the 2-D run (128^3 cells vs.
+# 256x256x8): lower in-plane resolution is used here as a smoke-test
+# default, not a resolution matched to params_2d.txt.
+
+# ---- profile: reference values (arXiv:1111.1764 Sec. II), plus the
+# random 3-D symmetry-breaking seed (arXiv:1003.6031 Eq. 17) ----
+kh_rho1         = 1.0
+kh_rho2         = 2.0
+kh_U1           = 0.5
+kh_U2           = -0.5
+kh_press0       = 2.5
+kh_smoothing_L  = 0.025
+kh_vy_amplitude = 0.01
+kh_xi_rnd       = 1.0e-2
+kh_mode         = 2
+kh_adiab_gamma  = 1.6666666666666667
+
+# ---- magnetization: uniform field along the flow (x) direction, tuned
+# to Alfven number A=50 -- see params_2d.txt's comment. Must equal
+# grmhd.B_background's x-component. ----
+kh_Bx0 = 0.02
+grmhd.B_background = 0.02 0.0 0.0
+
+# ---- con2prim (RePrimAnd) ----
+con2prim_gamma_ideal = 1.6666666666666667
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# ---- generalized Lorenz gauge damping ----
+xi_damping = 1.5
+
+# ---- domain: fully periodic [0,1)^3 cube (periodic in y is required --
+# see params_2d.txt's comment; periodic in z is needed too because the
+# domain is a full cube, not a thin slab). Equal n_cell in all three directions
+# keeps dx=dy=dz, as Coordinates.hpp requires. ----
+amr.n_cell           = 128 128 128
+amr.max_level        = 0
+amr.blocking_factor  = 8
+amr.n_proper         = 2
+evolution.num_ghosts = 5
+geometry.prob_extent = 1.0 1.0 1.0
+geometry.is_periodic = 1 1 1
+
+# ---- fixed (Cowling) spacetime -- special-relativistic test, posed on a
+# fixed Minkowski background ----
+fixed_spacetime = 1
+
+# ---- CCZ4/gauge parameters (irrelevant here: fixed_spacetime = 1 means
+# the CCZ4 sector is not evolved at all; left at GRTeclyn defaults) ----
+ccz4.formulation  = 0
+ccz4.kappa1       = 0.1
+ccz4.kappa2       = 0.0
+ccz4.kappa3       = 1.0
+ccz4.covariantZ4  = 1
+evolution.sigma   = 0.1
+
+# ---- time stepping: shorter than params_2d.txt given the 3-D cost ----
+evolution.stop_time = 1.5
+evolution.max_steps = 100000
+amr.check_int       = -1
+amr.plot_int        = 10
+
+# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
+grmhd.use_soton_afd = 1

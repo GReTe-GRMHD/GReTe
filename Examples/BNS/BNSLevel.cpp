@@ -153,7 +153,7 @@ void write_z0_slice(int level, const amrex::Geometry &geom,
 
 void BNSLevel::variableSetUp()
 {
-    stateVariableSetUp();
+    state_variable_set_up();
     GRMHDPrimitiveOutput::set_up(state_index);
 }
 
@@ -272,10 +272,10 @@ void BNSLevel::initData()
     }
 }
 
-void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+void BNSLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                                const double /*a_time*/)
 {
-    BL_PROFILE("BNSLevel::specificEvalRHS");
+    BL_PROFILE("BNSLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

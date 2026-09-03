@@ -8,30 +8,29 @@
 #ifndef BALSARALEVEL_HPP_
 #define BALSARALEVEL_HPP_
 
-#include "DefaultLevelFactory.hpp"
-#include "GRAMRLevel.hpp"
+#include "DefaultLevelBld.hpp"
+#include "GRAmrLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for the Balsara relativistic-MHD shock-tube tests (see
-//! docs/specs/2026-08-30-balsara-shocktubes-design.md),
+//! GRAmrLevel for the Balsara relativistic-MHD shock-tube tests,
 //! wiring together Source/GRMHD's pieces exactly as
 //! Examples/AlfvenWave/AlfvenWaveLevel.hpp does; the only difference
 //! between the two Level classes is which initial-data functor
 //! initData() constructs.
-class BalsaraLevel : public GRAMRLevel
+class BalsaraLevel : public GRAmrLevel
 {
-    friend class DefaultLevelFactory<BalsaraLevel>;
-    using GRAMRLevel::GRAMRLevel;
+    friend class DefaultLevelBld<BalsaraLevel>;
+    using GRAmrLevel::GRAmrLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,

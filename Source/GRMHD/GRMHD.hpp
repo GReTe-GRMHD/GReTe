@@ -24,7 +24,7 @@
 //! (dens/scon/tau via AFD+HLLE, Avec/Psi via AFD-as-derivative-operator)
 //! needs neighbouring-cell information a local per-cell hook cannot
 //! supply, and is instead computed by a separate scheduled step
-//! (GRMHDRHS.cpp, called directly from AlfvenWaveLevel::specificEvalRHS,
+//! (GRMHDRHS.cpp, called directly from AlfvenWaveLevel::specific_eval_rhs,
 //! *alongside*, not through, CCZ4RHSWithMatter). `add_matter_rhs` is
 //! therefore a deliberate no-op here; `compute_emtensor` is still the
 //! genuine integration point, since CCZ4's own metric RHS terms need it

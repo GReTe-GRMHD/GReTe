@@ -29,7 +29,7 @@ Treat everything here as a structural first draft, not working code.
 | `VectorPotentialRHS.hpp` | `Avec`/`Psi` RHS via AFD used purely as a derivative operator (no Riemann solver -- see the plan sec. 5). |
 | `ComputeBFromA.hpp` | `B = curl(Avec)`, also via the AFD derivative kernel (the plan sec. 6). |
 | `GRMHD.hpp`/`.impl.hpp` | The `matter_t` class satisfying `CCZ4RHSWithMatter`'s interface. `compute_emtensor` delegates to the external stress-energy-tensor stub; `add_matter_rhs` is a deliberate no-op (see the header comment for why). |
-| `GRMHDRHS.hpp`/`.cpp` | Top-level driver: con2prim -> curl(A) -> AFD+HLLE sweep+sources -> vector-potential RHS. Called directly by `AlfvenWaveLevel::specificEvalRHS`, alongside (not through) `CCZ4RHSWithMatter`. |
+| `GRMHDRHS.hpp`/`.cpp` | Top-level driver: con2prim -> curl(A) -> AFD+HLLE sweep+sources -> vector-potential RHS. Called directly by `AlfvenWaveLevel::specific_eval_rhs`, alongside (not through) `CCZ4RHSWithMatter`. |
 
 ## Known approximations and open points
 

@@ -8,28 +8,28 @@
 #ifndef ALFVENWAVELEVEL_HPP_
 #define ALFVENWAVELEVEL_HPP_
 
-#include "DefaultLevelFactory.hpp"
-#include "GRAMRLevel.hpp"
+#include "DefaultLevelBld.hpp"
+#include "GRAmrLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for the CP Alfven-wave GRMHD test
+//! GRAmrLevel for the CP Alfven-wave GRMHD test
 //! (planning/grteclyn_echo_alfven_wave_plan.md), wiring together
 //! Source/GRMHD's pieces. See that file's Level-class pattern discussion
 //! and planning/grete_grmhd_extension_plan.md sec. 3/9.
-class AlfvenWaveLevel : public GRAMRLevel
+class AlfvenWaveLevel : public GRAmrLevel
 {
-    friend class DefaultLevelFactory<AlfvenWaveLevel>;
-    using GRAMRLevel::GRAMRLevel;
+    friend class DefaultLevelBld<AlfvenWaveLevel>;
+    using GRAmrLevel::GRAmrLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,
@@ -40,8 +40,8 @@ class AlfvenWaveLevel : public GRAMRLevel
     //! planning/grete_grmhd_extension_plan.md sec. 3 and
     //! Source/GRMHD/GRHydroPrimVariables.hpp. Lazily (re)allocated to
     //! match the state MultiFab's BoxArray/DistributionMapping, since
-    //! GRAMRLevel's constructor (inherited via `using GRAMRLevel::
-    //! GRAMRLevel;` above) does not give this class a hook to allocate it
+    //! GRAmrLevel's constructor (inherited via `using GRAmrLevel::
+    //! GRAmrLevel;` above) does not give this class a hook to allocate it
     //! up front the way GRTeclyn's own state descriptor machinery does
     //! for the MoL-integrated `NUM_VARS` array.
     void ensure_aux_multifabs();
@@ -54,7 +54,7 @@ class AlfvenWaveLevel : public GRAMRLevel
     //! Extracts physical (non-conformal) ADM lapse/shift/gamma_ij/K_ij
     //! from the CCZ4 conformal state into m_metric_mf/m_curv_mf (see
     //! Source/GRMHD/GRMHDRHS.hpp's component-layout enums). Needed once
-    //! per specificEvalRHS call, since GRMHDRHS.cpp works with physical
+    //! per specific_eval_rhs call, since GRMHDRHS.cpp works with physical
     //! ADM quantities directly rather than CCZ4's own conformal
     //! decomposition.
     void extract_adm_metric(const amrex::MultiFab &state_mf);

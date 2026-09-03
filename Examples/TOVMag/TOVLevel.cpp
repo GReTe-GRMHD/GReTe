@@ -24,7 +24,7 @@ using namespace amrex;
 
 void TOVLevel::variableSetUp()
 {
-    stateVariableSetUp();
+    state_variable_set_up();
     GRMHDPrimitiveOutput::set_up(state_index);
 }
 
@@ -150,10 +150,15 @@ void TOVLevel::initData()
     // 1/sqrt(gamma) factor matters. No background field needed: the seed
     // A_phi is confined near the stellar interior (falls to exactly
     // zero at P = P_cut, well inside the non-periodic domain).
+    // Valid box only: ComputeBFromA::curl's stencil reaches
+    // -AFDAO5::afd_deriv_reach_lo..+AFDAO5::afd_deriv_reach_hi (5,4), so
+    // any grown box would read past the evolution.num_ghosts=5 ghost
+    // cells. The prim2con pass below reads only the valid box, so nothing
+    // downstream needs B outside it.
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
-        const Box &bx                 = mfi.growntilebox(2);
+        const Box &bx                 = mfi.tilebox();
         const Array4<const Real> &state = state_new.const_array(mfi);
         const Array4<Real> &prim      = m_prim_mf->array(mfi);
         ParallelFor(bx,
@@ -245,10 +250,10 @@ void TOVLevel::initData()
     }
 }
 
-void TOVLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+void TOVLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                                const double /*a_time*/)
 {
-    BL_PROFILE("TOVLevel::specificEvalRHS");
+    BL_PROFILE("TOVLevel::specific_eval_rhs");
 
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);

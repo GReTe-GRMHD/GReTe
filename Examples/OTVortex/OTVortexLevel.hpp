@@ -8,30 +8,30 @@
 #ifndef OTVORTEXLEVEL_HPP_
 #define OTVORTEXLEVEL_HPP_
 
-#include "DefaultLevelFactory.hpp"
-#include "GRAMRLevel.hpp"
+#include "DefaultLevelBld.hpp"
+#include "GRAmrLevel.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for the special-relativistic Orszag-Tang vortex (see
+//! GRAmrLevel for the special-relativistic Orszag-Tang vortex (see
 //! OTVortexInitialData.hpp), wiring together Source/GRMHD's pieces
 //! exactly as Examples/Balsara/BalsaraLevel.hpp /
 //! Examples/AlfvenWave/AlfvenWaveLevel.hpp do; the only difference
 //! between the three Level classes is which initial-data functor
 //! initData() constructs.
-class OTVortexLevel : public GRAMRLevel
+class OTVortexLevel : public GRAmrLevel
 {
-    friend class DefaultLevelFactory<OTVortexLevel>;
-    using GRAMRLevel::GRAMRLevel;
+    friend class DefaultLevelBld<OTVortexLevel>;
+    using GRAmrLevel::GRAmrLevel;
 
   public:
     static void variableSetUp();
 
     void initData() override;
 
-    void specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
+    void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
     void tag_cells(amrex::TagBoxArray &tags,
