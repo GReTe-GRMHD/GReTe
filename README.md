@@ -40,8 +40,8 @@ relativity) that this code adds matter to.
 ## Based on
 
 GReTe is ported directly from **RAKI**, our own group's GRMHD code
-(unpublished). Its numerical methods and matter-coupling conventions draw
-on three further codes:
+(unpublished). We also looked directly at, and got help from, three
+further codes:
 
 - **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
   dens, scon, tau`).
