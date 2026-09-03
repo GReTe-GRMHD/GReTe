@@ -37,6 +37,18 @@ relativity) that this code adds matter to.
 </tr>
 </table>
 
+## Based on
+
+GReTe is ported directly from **RAKI**, our own group's GRMHD code
+(unpublished). Its numerical methods and matter-coupling conventions draw
+on three further codes:
+
+- **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
+  dens, scon, tau`).
+- **AsterX**: the RePrimAnd con2prim integration pattern.
+- **[WhiskyTHC](https://github.com/WhiskyTHCX)**: reconstruction and flux
+  formulation.
+
 ## Status
 
 All matter-module code compiles and links against a real
