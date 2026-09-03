@@ -7,10 +7,8 @@
 ---
 
 **GReTe** is a GRMHD (general-relativistic magnetohydrodynamics) extension
-of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn), in the same
-relationship GRTeclyn's own `AsterX`/`CarpetX` pairing has: GReTe provides
-a matter module built on GRTeclyn's AMReX-native CCZ4 core, rather than
-being a standalone code.
+of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn), it provides
+a matter module built on GRTeclyn's AMReX-native CCZ4 core.
 
 ## Name
 
