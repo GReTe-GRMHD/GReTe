@@ -16,8 +16,9 @@
 #include "GRMHDRHS.hpp"
 #include <memory>
 
-//! GRAMRLevel for a binary neutron star (Cowling, LORENE Meudon Bin_NS
-//! initial data; see BNSInitialData.hpp / LoreneBinNSReader.hpp),
+//! GRAMRLevel for a binary neutron star with LORENE Meudon Bin_NS
+//! initial data and a fully dynamical (CCZ4-evolved) spacetime; see
+//! BNSInitialData.hpp / LoreneBinNSReader.hpp,
 //! wiring together Source/GRMHD's pieces exactly as
 //! Examples/Balsara/BalsaraLevel.hpp /
 //! Examples/AlfvenWave/AlfvenWaveLevel.hpp do. The only structural

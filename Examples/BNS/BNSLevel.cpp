@@ -11,17 +11,151 @@
 #include "CCZ4RHS.hpp"
 #include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
+#include "Coordinates.hpp"
 #include "GRMHDExternal.hpp"
+#include "GRMHDPrimitiveOutput.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
+#include "LoreneBinNSReader.hpp"
+#include "LoreneUnits.hpp"
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
 #include "StateVariables.hpp"
 #include "TensorAlgebra.hpp"
 #include <AMReX_ParmParse.H>
+#include <AMReX_TagBox.H>
+
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <mutex>
+#include <sstream>
+#include <string>
 
 using namespace amrex;
 
-void BNSLevel::variableSetUp() { stateVariableSetUp(); }
+namespace
+{
+//! One-shot Einstein-Toolkit-style 2D slice dump of the initial data on
+//! the z = 0 plane (through the domain centre).  Called from
+//! BNSLevel::initData() right after fill_level(), i.e. before the
+//! initial regrid ladder, so a coarse slice always survives even if
+//! the AMR set-up later stalls.  Each level appends its own rows (Carpet
+//! .xy.asc style, with a `level` column); level 0 truncates the file and
+//! writes the header first.
+//!
+//! Columns (all code units, c = G = Msun = 1; x,y * coord_unit = km):
+//!   x y level rho press eps velx vely velz
+//!   alp betax betay betaz gxx gxy gxz gyy gyz gzz
+//!   Kxx Kxy Kxz Kyy Kyz Kzz chi
+void write_z0_slice(int level, const amrex::Geometry &geom,
+                    const amrex::MultiFab &state_mf, int chi_comp,
+                    const amrex::MultiFab &prim_mf,
+                    const amrex::MultiFab &metric_mf,
+                    const amrex::MultiFab &curv_mf, const std::string &fname)
+{
+    const amrex::Real *problo = geom.ProbLo();
+    const amrex::Real *probhi = geom.ProbHi();
+    const amrex::Real dx      = geom.CellSize(0);
+    const amrex::Real dy      = geom.CellSize(1);
+    const amrex::Real dz      = geom.CellSize(2);
+
+    const amrex::Real cx = 0.5 * (problo[0] + probhi[0]);
+    const amrex::Real cy = 0.5 * (problo[1] + probhi[1]);
+    const amrex::Real cz = 0.5 * (problo[2] + probhi[2]);
+
+    // Global k index of the cell centre nearest z = cz.
+    const int k0 = static_cast<int>(std::floor((cz - problo[2]) / dz));
+
+    std::ostringstream buf;
+    buf << std::setprecision(10) << std::scientific;
+
+    for (amrex::MFIter mfi(prim_mf); mfi.isValid(); ++mfi)
+    {
+        const amrex::Box &bx = mfi.validbox();
+        if (k0 < bx.smallEnd(2) || k0 > bx.bigEnd(2))
+            continue;
+
+        const auto &prim   = prim_mf.const_array(mfi);
+        const auto &metric = metric_mf.const_array(mfi);
+        const auto &curv   = curv_mf.const_array(mfi);
+        const auto &state  = state_mf.const_array(mfi);
+
+        for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j)
+        {
+            const amrex::Real y = problo[1] + (j + 0.5) * dy - cy;
+            for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i)
+            {
+                const amrex::Real x = problo[0] + (i + 0.5) * dx - cx;
+                buf << x << ' ' << y << ' ' << level << ' '
+                    << prim(i, j, k0, p_rho) << ' '
+                    << prim(i, j, k0, p_press) << ' '
+                    << prim(i, j, k0, p_eps) << ' '
+                    << prim(i, j, k0, p_velx) << ' '
+                    << prim(i, j, k0, p_vely) << ' '
+                    << prim(i, j, k0, p_velz) << ' '
+                    << metric(i, j, k0, gm_alpha) << ' '
+                    << metric(i, j, k0, gm_betax) << ' '
+                    << metric(i, j, k0, gm_betay) << ' '
+                    << metric(i, j, k0, gm_betaz) << ' '
+                    << metric(i, j, k0, gm_gxx) << ' '
+                    << metric(i, j, k0, gm_gxy) << ' '
+                    << metric(i, j, k0, gm_gxz) << ' '
+                    << metric(i, j, k0, gm_gyy) << ' '
+                    << metric(i, j, k0, gm_gyz) << ' '
+                    << metric(i, j, k0, gm_gzz) << ' '
+                    << curv(i, j, k0, gk_Kxx) << ' '
+                    << curv(i, j, k0, gk_Kxy) << ' '
+                    << curv(i, j, k0, gk_Kxz) << ' '
+                    << curv(i, j, k0, gk_Kyy) << ' '
+                    << curv(i, j, k0, gk_Kyz) << ' '
+                    << curv(i, j, k0, gk_Kzz) << ' '
+                    << state(i, j, k0, chi_comp) << '\n';
+            }
+        }
+    }
+
+    const std::string my_rows = buf.str();
+    const int nprocs          = amrex::ParallelDescriptor::NProcs();
+    const int myproc          = amrex::ParallelDescriptor::MyProc();
+    const int ioproc          = amrex::ParallelDescriptor::IOProcessorNumber();
+
+    if (level == 0 && myproc == ioproc)
+    {
+        std::ofstream ofs(fname, std::ios::trunc);
+        ofs << "# BNS LORENE initial data, z = 0 slice (one-shot, t = 0)\n"
+               "# code units: c = G = Msun = 1; x,y * "
+            << bns::LoreneUnits::coord_unit << " = km\n"
+               "# 1:x 2:y 3:level 4:rho 5:press 6:eps 7:velx 8:vely 9:velz "
+               "10:alp 11:betax 12:betay 13:betaz "
+               "14:gxx 15:gxy 16:gxz 17:gyy 18:gyz 19:gzz "
+               "20:Kxx 21:Kxy 22:Kxz 23:Kyy 24:Kyz 25:Kzz 26:chi\n";
+    }
+    amrex::ParallelDescriptor::Barrier();
+
+    // Every rank appends its own rows in rank order (shared filesystem;
+    // the barrier serialises the writers).
+    for (int r = 0; r < nprocs; ++r)
+    {
+        if (r == myproc && !my_rows.empty())
+        {
+            std::ofstream ofs(fname, std::ios::app);
+            ofs << my_rows;
+        }
+        amrex::ParallelDescriptor::Barrier();
+    }
+
+    if (myproc == ioproc)
+        amrex::Print() << "  [BNS] z=0 initial-data slice (level " << level
+                       << ") -> " << fname << '\n';
+}
+} // namespace
+
+void BNSLevel::variableSetUp()
+{
+    stateVariableSetUp();
+    GRMHDPrimitiveOutput::set_up(state_index);
+}
 
 void BNSLevel::ensure_aux_multifabs()
 {
@@ -110,6 +244,32 @@ void BNSLevel::initData()
 
     BNSInitialData::fill_level(params, seed, state_new, *m_prim_mf,
                                *m_metric_mf, *m_curv_mf, Geom(), *m_con2prim);
+
+    // One-shot Einstein-Toolkit-style z=0 slice of the freshly filled
+    // initial data, emitted here (before the initial regrid ladder) so a
+    // coarse slice always survives even if the AMR set-up later stalls.
+    // Each level appends once; enabled by default, silence with
+    // `bns.id_slice_output = 0`.
+    int id_slice_output = 1;
+    std::string id_slice_file = "bns_id_slice_z0.asc";
+    {
+        amrex::ParmParse pp("bns");
+        pp.query("id_slice_output", id_slice_output);
+        pp.query("id_slice_file", id_slice_file);
+    }
+    if (id_slice_output != 0)
+    {
+        const int lev = Level();
+        static std::array<std::once_flag, 32> s_slice_once;
+        if (lev >= 0 && lev < static_cast<int>(s_slice_once.size()))
+            std::call_once(s_slice_once[lev],
+                           [&]
+                           {
+                               write_z0_slice(lev, Geom(), state_new, c_chi,
+                                              *m_prim_mf, *m_metric_mf,
+                                              *m_curv_mf, id_slice_file);
+                           });
+    }
 }
 
 void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
@@ -120,8 +280,6 @@ void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
     ensure_aux_multifabs();
     extract_adm_metric(a_soln);
 
-    const bool fixed_spacetime = SimulationParameters::fixed_spacetime();
-
     const Real dx = Geom().CellSize(0);
     CCZ4RHS<> ccz4_rhs(dx);
     CCZ4_params_t ccz4_params;
@@ -130,21 +288,6 @@ void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
 
     const auto &soln_arrays = a_soln.const_arrays();
     const auto &rhs_arrays  = a_rhs.arrays();
-    if (fixed_spacetime)
-    {
-        ParallelFor(
-            a_soln,
-            [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
-            {
-                auto rhs_cell = rhs_arrays[box_no].cellData(ix, iy, iz);
-                for (int comp = 0; comp < NUM_CCZ4_VARS; ++comp)
-                {
-                    rhs_cell[comp] = 0.0;
-                }
-            });
-    }
-    else
-    {
     ParallelFor(a_soln,
                [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
                {
@@ -157,17 +300,11 @@ void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                    ccz4_rhs.apply_dissipation(
                        ix, iy, iz, rhs_arrays[box_no], soln_arrays[box_no]);
                });
-    }
     Gpu::streamSynchronize();
 
     GRMHD_ComputeRHS(a_soln, *m_prim_mf, a_rhs, *m_metric_mf, *m_curv_mf, Geom(),
                      *m_con2prim, dx, SimulationParameters::xi_damping(),
                      SimulationParameters::initial_params().eos_gamma);
-
-    if (fixed_spacetime)
-    {
-        return;
-    }
 
     const auto &prim_arrays = m_prim_mf->const_arrays();
     ParallelFor(a_rhs,
@@ -239,8 +376,100 @@ void BNSLevel::specificEvalRHS(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
 }
 
 void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
-                         amrex::Real a_regrid_threshold)
+                         amrex::Real /*a_regrid_threshold*/)
 {
-    // Single level for Phase 2; AMR star tracking is Phase 3.
-    amrex::ignore_unused(tags, a_regrid_threshold);
+    BL_PROFILE("BNSLevel::tag_cells");
+
+    // Radial refinement around both stars: tag every cell inside a sphere
+    // centred on each stellar centre. Same spirit as
+    // TOVLevel::tag_cells, but two spheres. The base radius shrinks with
+    // level yet is floored at ~1.3 R_star so every level from 2 upward
+    // still covers the whole star (the surface, where con2prim is most
+    // fragile, then sits well inside the finest patch), while the
+    // coarsest levels keep a generous margin for the orbital motion.
+    std::array<amrex::Real, AMREX_SPACEDIM> centre{};
+    for (int d = 0; d < AMREX_SPACEDIM; ++d)
+        centre[d] = 0.5 * (Geom().ProbLo(d) + Geom().ProbHi(d));
+
+    // One cheap LORENE metadata read (single point) for the separation
+    // and stellar radius; StdoutSilencer keeps it quiet.
+    const BNSInitialData::params_t params =
+        SimulationParameters::initial_params();
+    double x0[1] = {0.0};
+    double y0[1] = {0.0};
+    double z0[1] = {0.0};
+    const bns::LoreneBinNSData meta =
+        bns::read_lorene_bin_ns(1, x0, y0, z0, params.id_file.c_str());
+
+    const double cu       = bns::LoreneUnits::coord_unit; // code length -> km
+    const amrex::Real half = 0.5 * meta.dist_mass / cu;   // km -> code
+    const amrex::Real r_star =
+        std::max({meta.rad1_x_comp, meta.rad1_y, meta.rad1_z,
+                  meta.rad1_x_opp}) /
+        cu;
+
+    // Star centres in the domain-centre-relative frame that
+    // Coordinates::compute_coord() returns below (out = (i+0.5)*dx -
+    // centre): the two stars sit at (+-half, 0, 0) in that frame, not at
+    // absolute box coordinates. The previous (centre[0] +- half, centre[1],
+    // centre[2]) form compared a centred coordinate against an absolute
+    // one, so only cells in the far +x+y+z corner were ever tagged and the
+    // stars stayed on the coarsest level.
+    const amrex::Real cx1 = -half;
+    const amrex::Real cx2 = half;
+    const amrex::Real cy  = amrex::Real(0.0);
+    const amrex::Real cz  = amrex::Real(0.0);
+
+    const amrex::Real dx = Geom().CellSize(0);
+    const int level      = Level();
+
+    // Refinement radius for this level's tag pass (tag_cells on level L
+    // marks the footprint of level L+1). Driven entirely from the param
+    // file so the grid ladder lives in the .txt, not here:
+    //
+    //   bns.refine_radius = r0 r1 r2 ...   # code length, one per level
+    //
+    // where entry i is the sphere radius around each star that becomes
+    // level i+1. Levels past the end of the list reuse the last entry.
+    // The Einstein Toolkit "Meudon BNS" gallery ladder is
+    //   bns.refine_radius = 240 120 60 26.125 17.875 13
+    // If the param is absent we fall back to a shrinking sphere floored
+    // at 1.3 R_star.
+    amrex::Real refine_radius;
+    {
+        amrex::ParmParse pp("bns");
+        amrex::Vector<amrex::Real> radii;
+        pp.queryarr("refine_radius", radii);
+        if (!radii.empty())
+        {
+            const int idx = std::min(level, static_cast<int>(radii.size()) - 1);
+            refine_radius  = radii[idx];
+        }
+        else
+        {
+            refine_radius =
+                r_star * std::max(amrex::Real(1.3),
+                                  amrex::Real(3.0) *
+                                      std::pow(amrex::Real(0.5), level));
+        }
+    }
+    const amrex::Real rr2 = refine_radius * refine_radius;
+
+    const auto &tag_arrays = tags.arrays();
+    ParallelFor(
+        tags,
+        [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
+        {
+            amrex::Real x{}, y{}, z{};
+            Coordinates::compute_coord(x, ix, dx, centre[0]);
+            Coordinates::compute_coord(y, iy, dx, centre[1]);
+            Coordinates::compute_coord(z, iz, dx, centre[2]);
+            const amrex::Real d1 = (x - cx1) * (x - cx1) + (y - cy) * (y - cy) +
+                                   (z - cz) * (z - cz);
+            const amrex::Real d2 = (x - cx2) * (x - cx2) + (y - cy) * (y - cy) +
+                                   (z - cz) * (z - cz);
+            if (d1 < rr2 || d2 < rr2)
+                tag_arrays[box_no](ix, iy, iz) = amrex::TagBox::SET;
+        });
+    Gpu::streamSynchronize();
 }
