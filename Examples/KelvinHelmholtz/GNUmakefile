@@ -14,10 +14,6 @@ USE_RPATH = TRUE
 
 include $(GRTECLYN_HOME)/Tools/GNUMake/Make.defs
 
-HOMEBREW_BOOST_PREFIX := $(shell brew --prefix boost 2>/dev/null)
-HOMEBREW_GSL_PREFIX   := $(shell brew --prefix gsl 2>/dev/null)
-HOMEBREW_HDF5_PREFIX  := $(shell brew --prefix hdf5 2>/dev/null)
-
 include $(AMREX_HOME)/Src/Base/Make.package
 include $(AMREX_HOME)/Src/Boundary/Make.package
 include $(AMREX_HOME)/Src/AmrCore/Make.package
@@ -44,13 +40,6 @@ CEXE_sources += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.cpp)))
 CEXE_headers += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.hpp)))
 CEXE_headers += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.impl.hpp)))
 VPATH_LOCATIONS += $(src_dirs)
-INCLUDE_LOCATIONS += $(realpath .) $(src_dirs)  \
-                     $(if $(HOMEBREW_BOOST_PREFIX),$(wildcard $(HOMEBREW_BOOST_PREFIX)/include)) \
-                     $(if $(HOMEBREW_GSL_PREFIX),$(wildcard $(HOMEBREW_GSL_PREFIX)/include)) \
-                     $(if $(HOMEBREW_HDF5_PREFIX),$(wildcard $(HOMEBREW_HDF5_PREFIX)/include))
-LIBRARY_LOCATIONS +=  \
-                     $(if $(HOMEBREW_BOOST_PREFIX),$(wildcard $(HOMEBREW_BOOST_PREFIX)/lib)) \
-                     $(if $(HOMEBREW_GSL_PREFIX),$(wildcard $(HOMEBREW_GSL_PREFIX)/lib)) \
-                     $(if $(HOMEBREW_HDF5_PREFIX),$(wildcard $(HOMEBREW_HDF5_PREFIX)/lib))
+INCLUDE_LOCATIONS += $(realpath .) $(src_dirs)
 
 include $(GRTECLYN_HOME)/Tools/GNUMake/Make.rules

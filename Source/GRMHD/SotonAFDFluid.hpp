@@ -42,9 +42,10 @@
 //! interpolates the conserved state to the faces and recovers primitives there
 //! with a con2prim.  This implementation instead interpolates the primitives
 //! to the faces (plan sec. 4 option (i), and the ruling recorded for this
-//! task).  Reason: GReTe's con2prim is RePrimAnd and host-only, while this
-//! sweep is a device kernel; a face con2prim would need a new device gamma-law
-//! inversion.  Option (ii), interpolate U and invert on the face, is a
+//! task).  Reason: when this was written GReTe's con2prim was RePrimAnd and
+//! host-only, while this sweep is a device kernel.  The in-house
+//! Con2PrimIdealGas::recover is now AMREX_GPU_HOST_DEVICE, so option (ii),
+//! interpolate U and invert on the face, is no longer blocked; it remains a
 //! self-contained later upgrade and is the fully faithful choice.
 //! The eq. (14) CORRECTION is unaffected by this: it depends only on `A` and
 //! `d_i U` at cell CENTRES, and

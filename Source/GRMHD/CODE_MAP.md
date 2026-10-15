@@ -82,20 +82,28 @@ the primitives are needed. No equations.
 
 ## Primitive recovery
 
-### `GRHydroCon2Prim.hpp` / `GRHydroCon2Prim.cpp`
-Conservative ↔ primitive conversion via the real C++ API of the RePrimAnd
-library (`EOS_Toolkit::con2prim_mhd`). The recovery object is constructed
-once from the run's EOS/atmosphere parameters and reused across the
-grid/timesteps. Because RePrimAnd is not GPU-annotated, it runs host-side
-only, as a separate pass over the grid. `recover` finds the primitives from
-`(dens, scon, tau, B_cons)` by Newton iteration; `to_conserved` does the
-inverse.
+### `GRHydroCon2Prim.hpp` / `GRHydroCon2Prim.cpp`, `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`
+Conservative ↔ primitive conversion, in-house (no RePrimAnd dependency --
+see `planning/grete_reprimand_replacement_plan.md`). Implements the same
+Kastaun, Kalinani & Ohme (2021) 1D bracketed master-function algorithm
+RePrimAnd's own `con2prim_mhd` uses, transcribed from and cross-checked
+against RePrimAnd's `con2prim_imhd.cc` and AsterX's independent native
+port of the same algorithm. `Con2PrimIdealGas::recover`/`to_conserved`
+are plain, stateless `AMREX_GPU_HOST_DEVICE` functions -- `GRHydroCon2Prim`
+is a thin host-side wrapper around them for callers that want the
+class-based interface, not a heap-allocated object. `recover` finds the
+primitives from `(dens, scon, tau, B_cons)` via a bracketed root-find
+(no Newton seed needed, unlike RePrimAnd's own API shape -- see
+`Con2PrimIdealGas.hpp`); `to_conserved` does the inverse in closed form,
+reusing `SotonEMTensor.hpp`'s already-verified b^mu/W/v_i machinery so
+it stays in the same magnetized-fluid convention as the stress-energy
+tensor and the HLLE flux.
 
-Most important expressions: polytropic index for an ideal gas and the
-E-field seed:
+Most important expressions:
 ```
-n = 1/(Γ − 1)                       (the "adiabatic index" passed to RePrimAnd)
-E^i = −(v × B)^i  ⇒  E^i = −ε^{ijk} v_j B_k        (Newton initial guess)
+P = (Γ − 1) ρ ε                                     (EOSIdealGas::press)
+cs^2 = Γ P / (ρ h),  h = 1 + ε + P/ρ                 (EOSIdealGas::sound_speed_sqr)
+mu = 1/(h W)                    (Con2PrimIdealGas::detail::FRoot's root variable)
 ```
 
 ---
@@ -288,8 +296,11 @@ F_num = F_HLLE  −  (dx²/24)·d1(G)  +  (7 dx⁴/5760)·d3(G)
 The top-level driver `GRMHD_ComputeRHS` that ties everything together.
 Called directly from `AlfvenWaveLevel::specific_eval_rhs`, *alongside* (not
 through) `CCZ4RHSWithMatter`. Four passes: (1) device: `B = background +
-curl(A)` into the primitive cache; (2) host: RePrimAnd con2prim fills
-`rho/press/eps/vel`; (3) device: AFD+HLLE fluid sweep + geometric sources
+curl(A)` into the primitive cache; (2) host: con2prim fills
+`rho/press/eps/vel` (still a host-side pass even though the engine itself
+is now GPU-capable -- see `Con2PrimIdealGas.hpp`'s header comment;
+converting this pass to a device kernel is a separate follow-up);
+(3) device: AFD+HLLE fluid sweep + geometric sources
 into `rhs`'s `dens/scon/tau`; (4) device: vector/scalar-potential RHS into
 `rhs`'s `Avec/Psi`. The `use_soton_afd` flag selects pass 3's fluid sweep
 (legacy `GRMHDSweepDirection` or the new `SotonAFDFluid`); the AFD path

@@ -17,7 +17,7 @@ tov_Gamma      = 2.0
 # produces con2prim failures and a NaN abort at the steep TOV surface).
 tov_rho_atmo   = 1.0e-7
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 con2prim_gamma_ideal = 2.0
 con2prim_rho_atmo    = 1.0e-7
 con2prim_rho_strict  = 1.0e-5

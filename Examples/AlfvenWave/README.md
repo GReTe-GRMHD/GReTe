@@ -45,9 +45,11 @@ See `Source/GRMHD/README.md` -- this example has not been compiled or run.
 
 ## Building (once the external pieces above are supplied)
 
-Expects sibling checkouts at `../../../GRTeclyn`, `../../../amrex`, and a
-built+installed RePrimAnd at `../../../RePrimAnd/install` (override with
-`GRTECLYN_HOME`/`AMREX_HOME`/`REPRIMAND_HOME` if laid out differently):
+Expects sibling checkouts at `../../../GRTeclyn`, `../../../amrex`
+(override with `GRTECLYN_HOME`/`AMREX_HOME` if laid out differently --
+passing them explicitly is more reliable than the `GNUmakefile`'s
+built-in guesses). RePrimAnd is **not** required (con2prim is in-house,
+see `planning/grete_reprimand_replacement_plan.md`):
 
 ```bash
 cd Examples/AlfvenWave

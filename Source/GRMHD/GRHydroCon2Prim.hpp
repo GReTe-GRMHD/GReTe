@@ -7,34 +7,29 @@
 #ifndef GRHYDROCON2PRIM_HPP_
 #define GRHYDROCON2PRIM_HPP_
 
+#include "Con2PrimIdealGas.hpp"
 #include "GRMHDExternal.hpp"
 
-//! Conservative <-> primitive recovery via the RePrimAnd library, used as
-//! the *primary* (not alternate/disabled) con2prim path for this project,
-//! per planning/grete_grmhd_extension_plan.md sec. 7. Follows the calling
-//! pattern documented in planning/asterx_reprimand_con2prim.md (based on
-//! AsterX's `con2prim_rpa.cxx`), but wraps RePrimAnd's own C++ types
-//! (`EOS_Toolkit::{prim_vars_mhd,cons_vars_mhd,con2prim_mhd,atmosphere,
-//! sm_metric3}`, from `reprimand/con2prim_imhd.h`) behind the plain
-//! GRMHDPrimState/GRMHDConsState/GRMetricState structs from
-//! GRMHDExternal.hpp, so nothing else in this project needs to include
-//! RePrimAnd's headers directly.
+//! Conservative <-> primitive recovery, in-house (Con2PrimIdealGas.hpp),
+//! replacing the RePrimAnd-backed implementation this class used to
+//! wrap; see planning/grete_reprimand_replacement_plan.md for the full
+//! rationale and derivation. The public interface below is unchanged
+//! from the RePrimAnd-backed version, so every caller (GRMHDRHS.cpp,
+//! every Examples/*/GNUmakefile build, Tests/GRMHD/test_con2prim_roundtrip.cpp)
+//! needed zero source changes for this swap.
 //!
-//! The recovery object (`EOS_Toolkit::con2prim_mhd`) is constructed once,
-//! from the run's EOS/atmosphere parameters, and reused across grid
-//! points and timesteps, unlike `con2prim_rpa.cxx`, which (re)builds the
-//! EOS/atmosphere/recovery object inside the per-level loop every call;
-//! this project keeps one `GRHydroCon2Prim` instance per Level instead
-//! (see AlfvenWaveLevel.hpp).
-//!
-//! Implementation (GRHydroCon2Prim.cpp) is a normal (non-GPU) host-side
-//! translation unit, since RePrimAnd's public API (as used by AsterX) is
-//! not annotated for device execution, con2prim is therefore run as a
-//! host-side pass over the grid, not inside the same amrex::ParallelFor
-//! kernels as the reconstruction/flux sweep. See
-//! planning/grete_grmhd_extension_plan.md sec. 7/10 for this being an
-//! open point (RePrimAnd's GPU-readiness was not established anywhere in
-//! this planning directory).
+//! Unlike the RePrimAnd-backed version, the actual recovery/inverse-map
+//! functions (`Con2PrimIdealGas::recover`/`to_conserved`) are plain,
+//! stateless, `AMREX_GPU_HOST_DEVICE` free functions operating on POD
+//! structs; no heap-allocated EOS/atmosphere object is needed (unlike
+//! RePrimAnd's type-erased `eos_thermal`, which is why the old `Impl`
+//! was heap-allocated). This class is now a thin host-side convenience
+//! wrapper around those free functions, for call sites (this project's
+//! `Tests/GRMHD/` harness in particular) that want the class-based
+//! interface; device kernels (e.g. a future `amrex::ParallelFor`-based
+//! rewrite of GRMHDRHS.cpp's con2prim pass) can call
+//! `Con2PrimIdealGas::recover` directly instead; see the plan doc
+//! sec. 6.
 class GRHydroCon2Prim
 {
   public:
@@ -42,9 +37,9 @@ class GRHydroCon2Prim
     {
         amrex::Real gamma_ideal = 4.0 / 3.0; //!< ideal-gas adiabatic index
         amrex::Real rho_atmo    = 1e-10;     //!< atmosphere rest-mass density
-        amrex::Real rho_strict  = 1e-5; //!< RePrimAnd's `rho_strict` (density
-                                        //!< above which corrections are
-                                        //!< forbidden; see con2prim_imhd.h)
+        amrex::Real rho_strict  = 1e-5; //!< density above which range/speed
+                                        //!< violations are hard failures
+                                        //!< rather than silently clamped
         amrex::Real z_lim       = 1e2;  //!< speed limit in terms of z = W*v
         amrex::Real b_lim       = 1e2;  //!< magnetization limit
         amrex::Real acc         = 1e-8; //!< required accuracy
@@ -52,19 +47,17 @@ class GRHydroCon2Prim
     };
 
     explicit GRHydroCon2Prim(const Params &params);
-    ~GRHydroCon2Prim();
-
-    GRHydroCon2Prim(const GRHydroCon2Prim &)            = delete;
-    GRHydroCon2Prim &operator=(const GRHydroCon2Prim &) = delete;
 
     //! Recovers primitives from (dens, scon, tau, Bcons). `Bcons` is the
     //! densitized field sqrt(gamma)*B^i, obtained from curl(Avec),
     //! see ComputeBFromA.hpp, since this project does not evolve Bcons
-    //! directly. `prim_seed` is used as the Newton-iteration initial
-    //! guess (typically the previous timestep's/substep's primitives at
-    //! the same point). Returns false (and sets the point to the
-    //! artificial atmosphere) if recovery failed and could not be
-    //! corrected, mirrors RePrimAnd's `report::failed()`.
+    //! directly. Returns false (and sets the point to the artificial
+    //! atmosphere) only for a genuine, unrecoverable failure, an
+    //! atmosphere reset itself counts as success, matching RePrimAnd's
+    //! own `report::failed()` convention (see Con2PrimIdealGas.hpp).
+    //! `prim_seed` is accepted for interface compatibility with the
+    //! previous (Newton-seeded) RePrimAnd path but is unused by the
+    //! bracketed root-find this class now wraps; see Con2PrimIdealGas.hpp.
     [[nodiscard]] bool recover(const GRMHDConsState &cons,
                                const amrex::Real Bcons[3],
                                const GRMetricState &metric,
@@ -77,9 +70,16 @@ class GRHydroCon2Prim
     void to_conserved(const GRMHDPrimState &prim, const GRMetricState &metric,
                       GRMHDConsState &cons_out, amrex::Real Bcons_out[3]) const;
 
+    //! Exposes the plain-data `Con2PrimIdealGas::Params` this object
+    //! wraps, so a device kernel (e.g. GRMHDRHS.cpp's con2prim pass) can
+    //! fetch it ONCE on the host and capture it by value into an
+    //! `amrex::ParallelFor` lambda, calling `Con2PrimIdealGas::recover`
+    //! directly per cell instead of going through this class's
+    //! (host-only) `recover()`; see the plan doc sec. 6.
+    [[nodiscard]] Con2PrimIdealGas::Params engine_params() const;
+
   private:
-    struct Impl; //!< hides RePrimAnd's types from this header
-    Impl *m_impl;
+    Params m_params;
 };
 
 #endif /* GRHYDROCON2PRIM_HPP_ */
