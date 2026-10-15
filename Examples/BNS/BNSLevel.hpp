@@ -11,6 +11,10 @@
 #include "BNSInitialData.hpp"
 #include "DefaultLevelBld.hpp"
 #include "GRMHDAmrLevel.hpp"
+#include "NSTracker.hpp"
+
+#include <ostream>
+#include <string>
 
 //! GRAmrLevel for a binary neutron star with LORENE Meudon Bin_NS
 //! initial data and a fully dynamical (CCZ4-evolved) spacetime; see
@@ -36,6 +40,22 @@ class BNSLevel : public GRMHDAmrLevel
 
     void tag_cells(amrex::TagBoxArray &tags,
                    amrex::Real a_regrid_threshold) override;
+
+    //! On level 0 (i.e. once per coarse step, after every finer level has
+    //! caught up and before the next regrid): measure the global density
+    //! maximum and update the star tracker; see NSTracker.hpp.
+    void specific_post_timestep() override;
+
+    //! Save/restore the star tracker's state with the checkpoint.
+    void specific_post_checkpoint(const std::string &a_dir,
+                                  std::ostream &a_os) override;
+    void specific_post_restart() override;
+
+  private:
+    //! One tracker for the whole hierarchy (every level's tag_cells()
+    //! reads the same star positions), configured from the `nstracker.*`
+    //! parameters on first use.
+    static NSTracker &ns_tracker();
 };
 
 #endif /* BNSLEVEL_HPP_ */
