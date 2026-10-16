@@ -27,8 +27,10 @@ class BNSInitialData
     struct params_t
     {
         std::string id_file;
-        double eos_gamma = 2.0;
-        double eos_k     = 0.0332278;
+        //! Filled from the LORENE file by
+        //! SimulationParameters::initial_params (K in code units).
+        double eos_gamma = 0.0;
+        double eos_k     = 0.0;
         double rho_atmo  = 1.0e-13;
         std::array<amrex::Real, 3> centre{0.0, 0.0, 0.0};
     };
