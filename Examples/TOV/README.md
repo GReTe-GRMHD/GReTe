@@ -46,8 +46,8 @@ approximated.
 ## What it tests
 
 - A real curved (non-flat, non-BNS-external) initial-data generator,
-  entirely internal to GReTe (no LORENE, no other library beyond
-  RePrimAnd's Gamma-law con2prim).
+  entirely internal to GReTe (no LORENE, no external con2prim library --
+  see `planning/grete_reprimand_replacement_plan.md`).
 - con2prim/atmosphere at a genuine stellar surface and in a real vacuum
   exterior -- `Examples/BNS/params.txt` flagged this as never
   stress-tested; this is the first example that does.

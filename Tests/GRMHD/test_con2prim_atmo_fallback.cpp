@@ -6,7 +6,7 @@
 // The low-density case is a real cell from a BNS run (rho_atmo = 1e-13):
 // one or two cells outside a stellar surface, the surface pressure pushes
 // momentum into the atmosphere but no energy, giving |S| >> tau + D, for
-// which RePrimAnd's root finder does not converge.
+// which there is no physical solution.
 //
 // Build and run:  Tests/GRMHD/run_con2prim_atmo_fallback_test.sh
 
@@ -92,9 +92,9 @@ static void test_dense_failure_still_fails()
     const GRHydroCon2Prim c2p(bns_params());
     const GRMetricState g = bns_metric();
 
-    // Same unphysical |S| >> tau + D, but dense enough that even
-    // RePrimAnd's speed-limit correction (rho = d / W_lim) stays above
-    // rho_strict, so RePrimAnd itself rejects it.
+    // Same unphysical |S| >> tau + D, but dense enough that even the
+    // speed-limit correction (rho = d / W_lim) stays above rho_strict, so
+    // con2prim itself rejects it.
     GRMHDConsState cons{};
     cons.dens  = 0.1 * sqrt_det(g);
     cons.sconx = 1e3;

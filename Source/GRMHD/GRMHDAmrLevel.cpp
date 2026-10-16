@@ -135,7 +135,7 @@ void GRMHDAmrLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
     MultiFab &state_new = get_new_data(state_index);
     // The regrid only fills state_new's valid cells; its ghosts are left
     // uninitialised, yet GRMHD_RecoverPrimitives runs con2prim over the
-    // ghost region too (zero metric -> RePrimAnd throws). Recover from a
+    // ghost region too (zero metric -> invalid input). Recover from a
     // FillPatch'd copy instead.
     MultiFab state_filled(state_new.boxArray(), state_new.DistributionMap(),
                           state_new.nComp(), state_new.nGrow());

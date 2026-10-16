@@ -3,6 +3,8 @@ GRTECLYN_HOME ?= $(firstword $(wildcard \
     $(realpath ../../../../GRTeclyn)))
 GRETE_HOME     = $(realpath ../..)
 
+# Layout: <GRETE_ROOT>/{amrex,GRTeclyn,LORENE,grete/GRETE}
+# From Examples/BNS that is three levels up.
 GRETE_ROOT ?= $(realpath ../../..)
 
 include $(GRTECLYN_HOME)/Tools/GNUMake/Make.defaults

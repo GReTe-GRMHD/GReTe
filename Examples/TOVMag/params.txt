@@ -38,7 +38,7 @@ seed_field.A_b        = 1.0e5
 seed_field.P_cut_frac = 0.04
 seed_field.n_s        = 2.0
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 con2prim_gamma_ideal = 2.0
 con2prim_rho_atmo    = 1.0e-7
 con2prim_rho_strict  = 1.0e-5

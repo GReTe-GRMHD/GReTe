@@ -7,6 +7,7 @@
 #include "GRMHDRHS.hpp"
 
 #include "ComputeBFromA.hpp"
+#include "Con2PrimIdealGas.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDFluxes.hpp"
 #include "GRMHDSources.hpp"
@@ -167,8 +168,7 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
             ng_prim < afd_reach_primitive || ng_metric < afd_reach_primitive)
         {
             amrex::Abort(
-                "GRMHD_RecoverPrimitives: the Soton AFD fluid path needs at "
-                "least " +
+                "GRMHD_ComputeRHS: the Soton AFD fluid path needs at least " +
                 std::to_string(ng_state_needed) +
                 " state ghost cells (evolution.num_ghosts) = max(+-" +
                 std::to_string(afd_reach_curl) +
@@ -295,72 +295,67 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
         }
     }
 
-    // --- Pass 2 (host only: RePrimAnd is not GPU-annotated, see
-    // GRHydroCon2Prim.hpp): con2prim, filling in prim_mf's
+    // --- Pass 2 (device): con2prim, filling in prim_mf's
     // rho/press/eps/vel from state_mf's dens/scon/tau and the B just
-    // computed. ---
-    long n_atmo_reset = 0;
+    // computed. Now a real device kernel: Con2PrimIdealGas::recover
+    // (unlike the RePrimAnd-backed engine this replaced) is
+    // AMREX_GPU_HOST_DEVICE, so the plain-data Params are fetched ONCE
+    // here on the host and captured by value into the ParallelFor lambda
+    // below, calling the engine directly rather than through
+    // GRHydroCon2Prim's own (host-only) recover(); see
+    // planning/grete_reprimand_replacement_plan.md sec. 6/7. No seed is
+    // built/passed: the bracketed root-find this engine wraps needs
+    // none (see GRHydroCon2Prim.hpp). ---
+    const Con2PrimIdealGas::Params c2p_params = con2prim.engine_params();
+
+    // Counts, per call, genuine con2prim failures ([0]) and low-density
+    // failures reset to the atmosphere in the valid boxes ([1]); see
+    // Con2PrimIdealGas::recover_with_fallback. Same device-safe-counter
+    // pattern as the AFD drop counters: a device lambda cannot call
+    // amrex::Warning (host-only), so both are tallied atomically and
+    // reported once, after the loop, instead of per-point.
+    auto *const con2prim_counts = static_cast<unsigned long long *>(
+        amrex::The_Managed_Arena()->alloc(2 * sizeof(unsigned long long)));
+    con2prim_counts[0] = 0;
+    con2prim_counts[1] = 0;
+
     for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
     {
         const Box &bx                   = mfi.growntilebox(ng_fill);
-        const Box &valid_bx             = mfi.validbox();
         const Array4<const Real> &state = state_mf.const_array(mfi);
         const Array4<Real> &prim        = prim_mf.array(mfi);
         const Array4<const Real> &metric_arr = metric_mf.const_array(mfi);
+        const Box valid_bx                     = mfi.validbox();
+        const bool write_reset                 = cons_reset_mf != nullptr;
         const Array4<Real> cons_reset =
-            cons_reset_mf != nullptr ? cons_reset_mf->array(mfi)
-                                     : Array4<Real>{};
+            write_reset ? cons_reset_mf->array(mfi) : Array4<Real>{};
+        unsigned long long *const fail_counter  = con2prim_counts;
+        unsigned long long *const reset_counter = con2prim_counts + 1;
 
-        // Host-only triple loop (not amrex::ParallelFor): RePrimAnd's
-        // con2prim API is not annotated for device execution; see
-        // planning/grete_grmhd_extension_plan.md sec. 7/10.
-        const auto lo = bx.smallEnd();
-        const auto hi = bx.bigEnd();
-        for (int iz = lo[2]; iz <= hi[2]; ++iz)
-        {
-            for (int iy = lo[1]; iy <= hi[1]; ++iy)
+        ParallelFor(
+            bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
             {
-                for (int ix = lo[0]; ix <= hi[0]; ++ix)
-            {
-                GRMHDConsState cons{};
-                cons.dens  = state(ix, iy, iz, c_dens);
-                cons.sconx = state(ix, iy, iz, c_sconx);
-                cons.scony = state(ix, iy, iz, c_scony);
-                cons.sconz = state(ix, iy, iz, c_sconz);
-                cons.tau   = state(ix, iy, iz, c_tau);
-
-                const Real Bcons[3] = {
-                    prim(ix, iy, iz, p_Bvecx) *
-                        sqrt_det_gamma(metric_at_cell(metric_arr, ix, iy, iz)),
-                    prim(ix, iy, iz, p_Bvecy) *
-                        sqrt_det_gamma(metric_at_cell(metric_arr, ix, iy, iz)),
-                    prim(ix, iy, iz, p_Bvecz) *
-                        sqrt_det_gamma(metric_at_cell(metric_arr, ix, iy, iz))};
-
-                GRMHDPrimState seed{};
-                seed.rho   = prim(ix, iy, iz, p_rho);
-                seed.press = prim(ix, iy, iz, p_press);
-                seed.eps   = prim(ix, iy, iz, p_eps);
-                seed.velx  = prim(ix, iy, iz, p_velx);
-                seed.vely  = prim(ix, iy, iz, p_vely);
-                seed.velz  = prim(ix, iy, iz, p_velz);
-                seed.Bx    = prim(ix, iy, iz, p_Bvecx);
-                seed.By    = prim(ix, iy, iz, p_Bvecy);
-                seed.Bz    = prim(ix, iy, iz, p_Bvecz);
-
+                const GRMHDConsState cons = cons_at_point(state, ix, iy, iz);
                 const GRMetricState g = metric_at_cell(metric_arr, ix, iy, iz);
+                const Real sg          = sqrt_det_gamma(g);
+
+                const Real Bcons[3] = {prim(ix, iy, iz, p_Bvecx) * sg,
+                                       prim(ix, iy, iz, p_Bvecy) * sg,
+                                       prim(ix, iy, iz, p_Bvecz) * sg};
 
                 GRMHDPrimState result{};
                 GRMHDConsState cons_atmo{};
                 bool atmo_reset = false;
-                const bool ok = con2prim.recover(cons, Bcons, g, seed, result,
-                                                 &cons_atmo, &atmo_reset);
-                if (atmo_reset)
+                const bool ok = Con2PrimIdealGas::recover_with_fallback(
+                    c2p_params, cons, Bcons, g, result, cons_atmo, atmo_reset);
+                if (!ok)
                 {
-                    const bool in_valid = valid_bx.contains(ix, iy, iz);
-                    if (in_valid)
-                        ++n_atmo_reset;
-                    if (cons_reset_mf != nullptr && in_valid)
+                    SotonAFDTotalFlux::soton_afd_bump(fail_counter);
+                }
+                if (atmo_reset && valid_bx.contains(ix, iy, iz))
+                {
+                    SotonAFDTotalFlux::soton_afd_bump(reset_counter);
+                    if (write_reset)
                     {
                         cons_reset(ix, iy, iz, c_dens)  = cons_atmo.dens;
                         cons_reset(ix, iy, iz, c_sconx) = cons_atmo.sconx;
@@ -369,13 +364,6 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                         cons_reset(ix, iy, iz, c_tau)   = cons_atmo.tau;
                     }
                 }
-                if (!ok)
-                {
-                    amrex::Warning(
-                        "GRMHD_RecoverPrimitives: con2prim failed and could "
-                        "not be corrected at a grid point (dense or "
-                        "non-finite state; primitives are NaN).");
-                }
 
                 prim(ix, iy, iz, p_rho)   = result.rho;
                 prim(ix, iy, iz, p_press) = result.press;
@@ -383,20 +371,26 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                 prim(ix, iy, iz, p_velx)  = result.velx;
                 prim(ix, iy, iz, p_vely)  = result.vely;
                 prim(ix, iy, iz, p_velz)  = result.velz;
-                // Bx,By,Bz left as the curl(Avec) value from pass 1,
-                // con2prim's own returned B (from the densitized bcons it
-                // was handed) should agree with it up to the con2prim
-                // tolerance; not cross-checked here.
-                }
-            }
-        }
+                // Bx,By,Bz keep the values from pass 1.
+            });
     }
 
-    amrex::ParallelDescriptor::ReduceLongSum(n_atmo_reset);
-    if (n_atmo_reset > 0)
+    amrex::Gpu::streamSynchronize();
+    long counts[2] = {static_cast<long>(con2prim_counts[0]),
+                      static_cast<long>(con2prim_counts[1])};
+    amrex::The_Managed_Arena()->free(con2prim_counts);
+    amrex::ParallelDescriptor::ReduceLongSum(counts, 2);
+    if (counts[0] != 0)
+    {
+        amrex::Print() << "GRMHD_RecoverPrimitives: con2prim failed and could "
+                          "not be corrected at "
+                       << counts[0]
+                       << " grid point(s) (dense or non-finite state).\n";
+    }
+    if (counts[1] != 0)
     {
         amrex::Print() << "GRMHD_RecoverPrimitives: con2prim failed at "
-                       << n_atmo_reset
+                       << counts[1]
                        << " low-density point(s); reset to atmosphere\n";
     }
 }
@@ -408,6 +402,8 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                       amrex::Real xi_damping, amrex::Real adiabatic_gamma,
                       bool use_soton_afd)
 {
+    // Fluid scheme: true for SotonAFDFluid, false for the legacy
+    // GRMHDSweepDirection.
     const bool use_afd = use_soton_afd || soton_afd_selected_by_params();
 
     // `grmhd.afd_force_minmod`: forces the AFD sweep to a 1st-order TVD
@@ -420,13 +416,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         pp.query("afd_force_minmod", force_minmod);
     }
 
-    // Passes 1+1b+2 (curl(Avec) -> B, then con2prim): factored out into
-    // GRMHD_RecoverPrimitives so GRMHDAmrLevel::specific_post_regrid can
-    // call it directly; see that function's declaration in GRMHDRHS.hpp.
-    GRMHD_RecoverPrimitives(state_mf, prim_mf, metric_mf, geom, con2prim, dx,
-                            use_soton_afd);
-
-    // AFD correction-drop counters, in memory the kernel can reach on either
+    // Correction-drop counters, in memory the kernel can reach on either
     // backend; zeroed here and read back at the end of this call.
     SotonAFDTotalFlux::SotonAFDDropCounters *afd_counters = nullptr;
     if (use_afd)
@@ -438,6 +428,13 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         afd_counters->lu_drops        = 0;
         afd_counters->nonfinite_drops = 0;
     }
+
+    // Passes 1+1b+2 (curl(Avec) -> B, then con2prim): factored out into
+    // GRMHD_RecoverPrimitives so GRMHDAmrLevel can call it directly;
+    // see that function's declaration in GRMHDRHS.hpp.
+    GRMHD_RecoverPrimitives(state_mf, prim_mf, metric_mf, geom, con2prim, dx,
+                            use_soton_afd);
+
 
     // --- Pass 3 (device): dimension-by-dimension AFD+HLLE fluid sweep,
     // plus geometric sources, into rhs_mf's dens/scon/tau. ---
