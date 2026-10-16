@@ -42,9 +42,21 @@ con2prim_acc         = 1.0e-8
 con2prim_max_iter    = 100
 
 # --- fluid scheme ---
-# WENO(5,3) blows up at the stellar surfaces in the first step for
-# rho_atmo <= 1e-9 (tau/D ~ 1e6 just outside the poles); MINMOD runs
-# clean down to rho_atmo = 1e-13. With WENO, rho_atmo = 1e-8 also runs.
+# AFD WENO-AO(5,3) blows up at the stellar surfaces for rho_atmo <= 1e-9
+# (tau/D ~ 1e6 just outside the poles). MINMOD runs clean down to
+# rho_atmo = 1e-13. Measured on a 64x64x32 base grid, no AMR,
+# rho_atmo = 1e-10:
+#   WENO-AO                                   NaN at t ~ 0.5-0.9
+#   WENO-AO + apply_cons_floors, dt_mult 0.1  NaN at t ~ 4.9
+#   MINMOD (this file)                        clean to t = 6
+# Optional safeguards ported from RAKI (Source/GRMHD/GRMHDPPLim.hpp):
+#   grmhd.apply_cons_floors = 1  project onto S^2 <= (D+tau)^2,
+#                                tau >= sqrt(g) B^2/2 before con2prim
+#   grmhd.use_density_pplim = 1  density positivity flux limiter; needs
+#                                grmhd.rk_order = 3 and
+#                                evolution.dt_multiplier <= 1/6. Never
+#                                engaged in the runs above: dens stays
+#                                positive, it is tau and S that blow up.
 grmhd.use_soton_afd     = 1
 grmhd.afd_force_minmod  = 1
 evolution.num_ghosts    = 5
