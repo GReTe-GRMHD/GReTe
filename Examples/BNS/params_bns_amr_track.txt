@@ -1,0 +1,87 @@
+# Binary neutron star on LORENE Meudon Bin_NS initial data, dynamical
+# spacetime, a poloidal seed field, two AMR levels around the stars and
+# NSTracker moving the refined spheres with the density maximum.
+#
+# Run from Examples/BNS (bns.id_file is relative), with a LORENE-enabled
+# build (see README.md). The ET-bundled LORENE reads the gallery file;
+# some standalone LORENE builds segfault on it.
+#
+# Initial data: et_id/G2_I12vs12_D4R33T21_45km.resu (equal mass,
+# M_b ~ 1.4448 Msun each, d ~ 45 km). coord_unit ~ 1.4768 km per code
+# length: star centres at x ~ +/- 15.22, stellar radius ~ 10.3.
+# The orbital frequency is ~8.76e-3 per code time, so a star moves
+# ~0.13 code length per code time; at the finest dx below (0.234) the
+# tracker should step by a cell roughly every 2 code time units.
+#
+# The EOS (Gamma, K) is read from the .resu file and K is converted to
+# code units (~123.57); do not set bns.eos_k / bns.eos_gamma unless
+# they agree with the file.
+
+# --- initial data ---
+bns.id_file   = et_id/G2_I12vs12_D4R33T21_45km.resu
+bns.rho_atmo  = 1.0e-10
+
+# --- seed poloidal field (ET Seed_Magnetic_Fields port) ---
+seed_field.type           = bns_poloidal_interior
+seed_field.A_b            = 1.0e5
+seed_field.P_cut_frac     = 0.04
+seed_field.n_s            = 2.0
+seed_field.enable_varpi2  = 1
+seed_field.two_NS_along_x = 1
+seed_field.r_NS1          = 10.3
+seed_field.r_NS2          = 10.3
+
+# --- con2prim (gamma-law; Gamma must match the file's, 2 here) ---
+# Failures in cells below rho_strict are reset to the atmosphere.
+con2prim_gamma_ideal = 2.0
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# --- fluid scheme ---
+# WENO(5,3) blows up at the stellar surfaces in the first step for
+# rho_atmo <= 1e-9 (tau/D ~ 1e6 just outside the poles); MINMOD runs
+# clean down to rho_atmo = 1e-13. With WENO, rho_atmo = 1e-8 also runs.
+grmhd.use_soton_afd     = 1
+grmhd.afd_force_minmod  = 1
+evolution.num_ghosts    = 5
+
+# --- domain ---
+amr.n_cell            = 128 128 64
+amr.max_level         = 2
+amr.blocking_factor   = 16
+amr.n_proper          = 2
+geometry.prob_extent  = 120.0 120.0 60.0
+geometry.is_periodic  = 0 0 0
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+
+# --- refinement: a sphere per star, radius per level ---
+bns.refine_radius = 22.0 14.0
+
+# --- star tracking (Examples/BNS/NSTracker.hpp) ---
+nstracker.enabled      = 1
+nstracker.verbose      = 1
+nstracker.max_distance = -1
+nstracker.stop_time    = -1
+
+# --- CCZ4 / gauge ---
+ccz4.formulation = 0
+ccz4.kappa1      = 0.1
+ccz4.kappa2      = 0.0
+ccz4.kappa3      = 1.0
+ccz4.covariantZ4 = 1
+evolution.sigma  = 0.1
+xi_damping       = 1.5
+
+# --- time stepping / output ---
+# stop_time = 100 is ~1/7 of an orbit: each star moves ~13 code length,
+# ~55 finest cells, enough to see the grid follow the stars.
+evolution.stop_time = 100.0
+evolution.max_steps = 100000
+amr.v               = 1
+amr.plot_int        = 20
+amr.check_int       = 50

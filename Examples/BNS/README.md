@@ -3,8 +3,11 @@
 ## Status
 
 - **Phase 1** (LORENE Bin_NS initial-data reader): implemented and tested.
-- **Phase 2** (Cowling BNS + poloidal seed field): implemented and runnable (see [Phase 2) Cowling BNS + seed field](#phase-2--cowling-bns--seed-field-implemented)
-  below. Runnable parameter file: `params_bns_cowling.txt`.
+- **Phase 2** (dynamical spacetime + poloidal seed field, AMR around both
+  stars, NSTracker star tracking): runnable; see
+  [Running](#running-amr--star-tracking) below. Runnable parameter file:
+  `params_bns_amr_track.txt`. (`params.txt` is the older target file and
+  does not run.)
 
 Staged design doc: `docs/specs/2026-08-31-bns-gallery-run-staged-design.md`
 and `docs/specs/2026-09-01-bns-seed-magnetic-field-port-design.md`.
@@ -70,7 +73,29 @@ The smoke test runs against the Meudon gallery file `G2_I12vs12_D4R33T21_45km.re
 | angu_mom | 7.390689 G M_sun^2/c |
 | stellar radii | ~13.5-15.2 km |
 | gamma_poly1 | 2 |
-| kappa_poly1 | 0.0332278 |
+| kappa_poly1 | 0.0332278 (LORENE units; 123.5687 in code units) |
+
+## Running (AMR + star tracking)
+
+From `Examples/BNS`, with a LORENE-enabled build:
+
+```
+mpirun -np <N> ./BNS3d.gnu.MPI.ex params_bns_amr_track.txt
+```
+
+- The EOS comes from the `.resu` file: `SimulationParameters::initial_params`
+  reads `gamma_poly1` / `kappa_poly1` and converts K to code units with
+  `LoreneUnits::kappa_si_to_code`. Setting `bns.eos_k` to LORENE's raw
+  `kappa_poly1` (as older parameter files did) aborts with a message.
+- `grmhd.afd_force_minmod = 1`: with WENO(5,3) the stellar surfaces blow
+  up within the first step for `rho_atmo <= 1e-9`; MINMOD runs down to
+  `1e-13`. With WENO, `rho_atmo = 1e-8` runs.
+- Con2prim failures below `con2prim_rho_strict` are reset to the
+  atmosphere (one summary line per call); failures above it still stop
+  the run.
+- With `nstracker.verbose = 1` every coarse step prints
+  `NSTracker: t = ..., stars at (...) and (...)`; positions are relative
+  to the domain centre.
 
 ## Unit conventions
 
