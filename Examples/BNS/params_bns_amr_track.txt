@@ -10,7 +10,7 @@
 # M_b ~ 1.4448 Msun each, d ~ 45 km). coord_unit ~ 1.4768 km per code
 # length: star centres at x ~ +/- 15.22, stellar radius ~ 10.3.
 # The orbital frequency is ~8.76e-3 per code time, so a star moves
-# ~0.13 code length per code time; at the finest dx below (0.234) the
+# ~0.13 code length per code time; at the finest dx below (0.25) the
 # tracker should step by a cell roughly every 2 code time units.
 #
 # The EOS (Gamma, K) is read from the .resu file and K is converted to
@@ -62,11 +62,13 @@ grmhd.afd_force_minmod  = 1
 evolution.num_ghosts    = 5
 
 # --- domain ---
+# Grid spacing 1.0 / 0.5 / 0.25 on levels 0 / 1 / 2 (refinement ratio 2):
+# finest dx = 0.25 code length (~0.37 km), ~41 cells across a star.
 amr.n_cell            = 128 128 64
 amr.max_level         = 2
 amr.blocking_factor   = 16
 amr.n_proper          = 2
-geometry.prob_extent  = 120.0 120.0 60.0
+geometry.prob_extent  = 128.0 128.0 64.0
 geometry.is_periodic  = 0 0 0
 boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
 boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
@@ -91,7 +93,7 @@ xi_damping       = 1.5
 
 # --- time stepping / output ---
 # stop_time = 100 is ~1/7 of an orbit: each star moves ~13 code length,
-# ~55 finest cells, enough to see the grid follow the stars.
+# ~52 finest cells, enough to see the grid follow the stars.
 evolution.stop_time = 100.0
 evolution.max_steps = 100000
 amr.v               = 1
