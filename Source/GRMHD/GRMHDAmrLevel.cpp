@@ -133,9 +133,18 @@ void GRMHDAmrLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
     m_prim_mf->setVal(0.0);
 
     MultiFab &state_new = get_new_data(state_index);
-    extract_adm_metric(state_new);
+    // The regrid only fills state_new's valid cells; its ghosts are left
+    // uninitialised, yet GRMHD_RecoverPrimitives runs con2prim over the
+    // ghost region too (zero metric -> RePrimAnd throws). Recover from a
+    // FillPatch'd copy instead.
+    MultiFab state_filled(state_new.boxArray(), state_new.DistributionMap(),
+                          state_new.nComp(), state_new.nGrow());
+    FillPatch(*this, state_filled, state_filled.nGrow(),
+              get_state_data(state_index).curTime(), state_index, 0,
+              state_new.nComp());
+    extract_adm_metric(state_filled);
 
     const Real dx = Geom().CellSize(0);
-    GRMHD_RecoverPrimitives(state_new, *m_prim_mf, *m_metric_mf, Geom(),
+    GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
                             *m_con2prim, dx);
 }
