@@ -72,24 +72,25 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf,
                       amrex::Real adiabatic_gamma,
                       bool use_soton_afd = false);
 
-//! `GRMHD_ComputeRHS`'s passes 1+1b+2 (curl(Avec) -> B, then con2prim),
-//! factored out so a caller can re-derive `prim_mf` from `state_mf` alone,
-//! with no dependence on whatever `prim_mf` previously held, outside
-//! a full RHS evaluation. Needed by GRMHDAmrLevel::specific_post_regrid:
-//! after a regrid, `state_mf` (the conserved state) is freshly
-//! FillPatch'd/FillCoarsePatch'd by the framework, but `prim_mf` is not;
-//! it is reallocated with whatever memory the arena recycles (see
-//! planning/grete_dens_tagger_plan.md's regrid-seed investigation), and
-//! con2prim's Newton seed AND its B-field input both come from `prim_mf`
-//! directly. Calling this once after a regrid, before anything reads
-//! `prim_mf`, replaces that recycled memory with a real recovery from
-//! the current conserved state.
+//! Recovers `prim_mf` from `state_mf` alone (curl(Avec) and con2prim),
+//! outside a full RHS evaluation. GRMHDAmrLevel::specific_post_regrid needs
+//! this: after a regrid `state_mf` is filled by the framework, but `prim_mf`
+//! is reallocated and holds arbitrary memory, which con2prim would otherwise
+//! read as its initial guess and its magnetic field.
+//!
+//! Points con2prim resets to the atmosphere (see GRHydroCon2Prim::recover)
+//! are counted and reported in one line per call. If `cons_reset_mf` is
+//! given, the atmosphere's dens/scon/tau are also written into it at the
+//! reset points of the valid boxes (it must share `state_mf`'s BoxArray
+//! and component layout); GRMHDAmrLevel::specific_advance uses this to
+//! put the reset into the evolved state.
 void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                              amrex::MultiFab &prim_mf,
                              const amrex::MultiFab &metric_mf,
                              const amrex::Geometry &geom,
                              const GRHydroCon2Prim &con2prim, amrex::Real dx,
-                             bool use_soton_afd = false);
+                             bool use_soton_afd = false,
+                             amrex::MultiFab *cons_reset_mf = nullptr);
 
 //! The uniform background magnetic field, read once from the parameter file
 //! entry `grmhd.B_background` (three reals, default 0 0 0).  Added to

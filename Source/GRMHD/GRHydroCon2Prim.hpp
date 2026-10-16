@@ -62,14 +62,24 @@ class GRHydroCon2Prim
     //! see ComputeBFromA.hpp, since this project does not evolve Bcons
     //! directly. `prim_seed` is used as the Newton-iteration initial
     //! guess (typically the previous timestep's/substep's primitives at
-    //! the same point). Returns false (and sets the point to the
-    //! artificial atmosphere) if recovery failed and could not be
-    //! corrected, mirrors RePrimAnd's `report::failed()`.
+    //! the same point).
+    //!
+    //! If RePrimAnd fails at a point with finite input and
+    //! dens / sqrt(gamma) < rho_strict, the point is reset to the
+    //! artificial atmosphere (rho_atmo, v = 0, B unchanged), `*atmo_reset`
+    //! is set and the call returns true. Otherwise returns false on
+    //! failure (primitives NaN), RePrimAnd's `report::failed()`.
+    //!
+    //! `cons_out`, if given, receives the conserved state matching
+    //! `prim_out`: the input, RePrimAnd's corrected state, or the
+    //! atmosphere's after a reset.
     [[nodiscard]] bool recover(const GRMHDConsState &cons,
                                const amrex::Real Bcons[3],
                                const GRMetricState &metric,
                                const GRMHDPrimState &prim_seed,
-                               GRMHDPrimState &prim_out) const;
+                               GRMHDPrimState &prim_out,
+                               GRMHDConsState *cons_out = nullptr,
+                               bool *atmo_reset = nullptr) const;
 
     //! The inverse map, for initial data and for re-deriving (dens, scon,
     //! tau) after `recover` has adjusted the primitives (e.g. atmosphere

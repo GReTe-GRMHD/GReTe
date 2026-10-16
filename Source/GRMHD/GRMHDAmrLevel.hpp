@@ -50,6 +50,14 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! it first.
     void specific_post_regrid(int a_lbase, int a_new_finest) override;
 
+    //! Runs after each level step: re-recovers the primitives from the
+    //! new state and writes the atmosphere into the conserved variables
+    //! wherever con2prim had to reset a low-density point (see
+    //! GRHydroCon2Prim::recover). Without the write-back the unphysical
+    //! state stays in the evolved variables and keeps growing. A derived
+    //! class that needs its own post-advance work should call this too.
+    void specific_advance() override;
+
   protected:
     std::unique_ptr<amrex::MultiFab> m_prim_mf;
     std::unique_ptr<amrex::MultiFab> m_metric_mf;

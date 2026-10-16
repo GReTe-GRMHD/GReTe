@@ -148,3 +148,23 @@ void GRMHDAmrLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
     GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
                             *m_con2prim, dx);
 }
+
+void GRMHDAmrLevel::specific_advance()
+{
+    ensure_aux_multifabs();
+
+    MultiFab &state_new = get_new_data(state_index);
+    // con2prim also runs over the ghost region, so it needs filled ghosts
+    // (see specific_post_regrid).
+    MultiFab state_filled(state_new.boxArray(), state_new.DistributionMap(),
+                          state_new.nComp(), state_new.nGrow());
+    FillPatch(*this, state_filled, state_filled.nGrow(),
+              get_state_data(state_index).curTime(), state_index, 0,
+              state_new.nComp());
+    extract_adm_metric(state_filled);
+
+    const Real dx = Geom().CellSize(0);
+    GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
+                            *m_con2prim, dx, /*use_soton_afd=*/false,
+                            &state_new);
+}

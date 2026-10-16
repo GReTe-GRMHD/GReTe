@@ -16,6 +16,8 @@
 #include <AMReX.H>
 #include <AMReX_Arena.H>
 #include <AMReX_GpuDevice.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
 #include <AMReX_ParmParse.H>
 #include <algorithm>
 #include <string>
@@ -146,7 +148,8 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                              const amrex::MultiFab &metric_mf,
                              const amrex::Geometry &geom,
                              const GRHydroCon2Prim &con2prim, amrex::Real dx,
-                             bool use_soton_afd)
+                             bool use_soton_afd,
+                             amrex::MultiFab *cons_reset_mf)
 {
     // Fluid scheme: true for SotonAFDFluid, false for the legacy
     // GRMHDSweepDirection.
@@ -296,12 +299,17 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
     // GRHydroCon2Prim.hpp): con2prim, filling in prim_mf's
     // rho/press/eps/vel from state_mf's dens/scon/tau and the B just
     // computed. ---
+    long n_atmo_reset = 0;
     for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
     {
         const Box &bx                   = mfi.growntilebox(ng_fill);
+        const Box &valid_bx             = mfi.validbox();
         const Array4<const Real> &state = state_mf.const_array(mfi);
         const Array4<Real> &prim        = prim_mf.array(mfi);
         const Array4<const Real> &metric_arr = metric_mf.const_array(mfi);
+        const Array4<Real> cons_reset =
+            cons_reset_mf != nullptr ? cons_reset_mf->array(mfi)
+                                     : Array4<Real>{};
 
         // Host-only triple loop (not amrex::ParallelFor): RePrimAnd's
         // con2prim API is not annotated for device execution; see
@@ -343,13 +351,30 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                 const GRMetricState g = metric_at_cell(metric_arr, ix, iy, iz);
 
                 GRMHDPrimState result{};
-                const bool ok = con2prim.recover(cons, Bcons, g, seed, result);
+                GRMHDConsState cons_atmo{};
+                bool atmo_reset = false;
+                const bool ok = con2prim.recover(cons, Bcons, g, seed, result,
+                                                 &cons_atmo, &atmo_reset);
+                if (atmo_reset)
+                {
+                    const bool in_valid = valid_bx.contains(ix, iy, iz);
+                    if (in_valid)
+                        ++n_atmo_reset;
+                    if (cons_reset_mf != nullptr && in_valid)
+                    {
+                        cons_reset(ix, iy, iz, c_dens)  = cons_atmo.dens;
+                        cons_reset(ix, iy, iz, c_sconx) = cons_atmo.sconx;
+                        cons_reset(ix, iy, iz, c_scony) = cons_atmo.scony;
+                        cons_reset(ix, iy, iz, c_sconz) = cons_atmo.sconz;
+                        cons_reset(ix, iy, iz, c_tau)   = cons_atmo.tau;
+                    }
+                }
                 if (!ok)
                 {
                     amrex::Warning(
                         "GRMHD_RecoverPrimitives: con2prim failed and could "
-                        "not be corrected at a grid point (atmosphere "
-                        "applied by RePrimAnd internally).");
+                        "not be corrected at a grid point (dense or "
+                        "non-finite state; primitives are NaN).");
                 }
 
                 prim(ix, iy, iz, p_rho)   = result.rho;
@@ -365,6 +390,14 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                 }
             }
         }
+    }
+
+    amrex::ParallelDescriptor::ReduceLongSum(n_atmo_reset);
+    if (n_atmo_reset > 0)
+    {
+        amrex::Print() << "GRMHD_RecoverPrimitives: con2prim failed at "
+                       << n_atmo_reset
+                       << " low-density point(s); reset to atmosphere\n";
     }
 }
 
