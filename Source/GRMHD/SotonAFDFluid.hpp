@@ -8,6 +8,7 @@
 #define SOTONAFDFLUID_HPP_
 
 #include "AFDAO5.hpp"
+#include "GRMHDPPLim.hpp"
 #include "GRMHDExternal.hpp" // GRMHDPrimState/ConsState/GRMetricState + GRMHD_HLLE
 #include "SotonAFDFaceGeometry.hpp"
 #include "SotonAFDJacobian.hpp"
@@ -138,15 +139,19 @@ curl_of_dA(const Real dA[3][3][SotonAFDJacobian::curl_stencil_n],
 //!                       [-4, 4].
 //!   `metric_at(off)` -> GRMetricState, cell-centred, off in [-4, 4]
 //!
-//! `dx[3]` is the full cell spacing vector; only `dx[direction]` is used
-//! (`d_i B` now differentiates along the swept direction only, like `d_i U_H`).
-//! `counters` may be null; when non-null it receives the correction-drop
-//! counts.
-//! `force_minmod`: when true, every reconstruction site uses
-//! `AFDAO5::minmod_recon_o2` (2nd-order TVD) instead of `weno_recon_o5`, and
-//! the eq. (14) flux correction (Steps 6-8) is skipped entirely (treated as
-//! zero). `force_minmod == false` reproduces the original AO(5,3) behaviour
-//! exactly, bit-for-bit.
+//! `dx[3]` is the cell spacing; only `dx[direction]` is used.
+//! `counters` (may be null) receives the correction-drop counts (LU
+//! rejected, non-finite G).
+//! `force_minmod`: use `AFDAO5::minmod_recon_o2` (2nd-order TVD) everywhere
+//! instead of `weno_recon_o5`, and skip the eq. (14) correction.
+//! `pplim`: when enabled, each face's complete flux (Riemann + correction)
+//! is blended towards a local Lax-Friedrichs flux just enough to keep both
+//! neighbours' forward-Euler dens update >= `pplim.floor` (GRMHDPPLim.hpp,
+//! after RAKI). The LF flux uses the evolved conserved state and the
+//! physical flux at the two cell centres, with the light-cone speed
+//! |beta^i| + alpha sqrt(gamma^ii) as the wave-speed bound. Disabled (the
+//! default) leaves the result bit-for-bit unchanged. `pp_counters` may be
+//! null.
 
 //! Dispatch: MINMOD when `force`, else the AO(5,3) reconstruction. Same
 //! (q, dx, qL, qR, dq0) contract for both.
@@ -167,7 +172,9 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
                     BCachedAccessor bcached_at, MetricAccessor metric_at,
                     Real adiabatic_gamma, bool force_minmod, Real rhs_out[5],
-                    SotonAFDDropCounters *counters)
+                    SotonAFDDropCounters *counters,
+                    const GRMHDPPLim::Options &pplim = GRMHDPPLim::Options{},
+                    GRMHDPPLim::Counters *pp_counters = nullptr)
 {
     AMREX_ASSERT(direction >= 0 && direction < 3); // admissibility
     AMREX_ASSERT(dx[0] > 0.0 && dx[1] > 0.0 && dx[2] > 0.0);
@@ -354,6 +361,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
     const Real h4 = h2 * h2;
     Real *const F_lo = reinterpret_cast<Real *>(&Fstar_lo);
     Real *const F_hi = reinterpret_cast<Real *>(&Fstar_hi);
+    Real Fnum_lo[5];
+    Real Fnum_hi[5];
     for (int row = 0; row < 5; ++row)
     {
         Real corr_pos = 0.0;
@@ -374,10 +383,69 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
                        AFDAO5::correction_c1 * h4 * ddf_neg[1];
         }
-        const Real Fnum_hi = F_hi[row] + corr_pos;
-        const Real Fnum_lo = F_lo[row] + corr_neg;
-        rhs_out[row] += -(Fnum_hi - Fnum_lo) / h;
+        Fnum_hi[row] = F_hi[row] + corr_pos;
+        Fnum_lo[row] = F_lo[row] + corr_neg;
     }
+
+    // =====================================================================
+    // Optional density positivity limiter on the complete flux, after the
+    // correction (GRMHDPPLim.hpp). Face c-1/2 is (c-1, c), face c+1/2 is
+    // (c, c+1); both owners of a face see identical inputs.
+    // =====================================================================
+    if (pplim.enabled)
+    {
+        const Real q = 2 * pplim.dimensions * pplim.dt / h;
+        auto limit_face = [&](int left, Real high[5], bool count_limited)
+        {
+            Real U[2][5];
+            Real H[2][5];
+            Real speed = 0.0;
+            for (int k = 0; k < 2; ++k)
+            {
+                const GRMetricState g = metric_at(left + k);
+                const auto sf = SotonHLLE::state_and_flux(
+                    prim_at(left + k), g, direction, adiabatic_gamma);
+                const GRMHDConsState u = cons_at(left + k);
+                const Real *const u_arr = reinterpret_cast<const Real *>(&u);
+                for (int n = 0; n < 5; ++n)
+                {
+                    U[k][n] = u_arr[n];
+                    H[k][n] = sf.F[n];
+                }
+                Real guu[3];
+                SotonHLLE::inverse_diagonal(
+                    g, SotonHLLE::floored_determinant(g), guu);
+                const Real beta[3] = {g.betax, g.betay, g.betaz};
+                const Real a = std::fabs(beta[direction]) +
+                               g.alpha * std::sqrt(guu[direction]);
+                speed = std::fmax(speed, a);
+            }
+            if (!(q * speed <= 1.0))
+            {
+                if (pp_counters != nullptr)
+                    SotonAFDTotalFlux::soton_afd_bump(
+                        &pp_counters->cfl_failures);
+                return;
+            }
+            Real low[5];
+            for (int n = 0; n < 5; ++n)
+                low[n] = 0.5 * (H[0][n] + H[1][n] + speed * (U[0][n] - U[1][n]));
+            const GRMHDPPLim::Result r =
+                GRMHDPPLim::limit(U[0][0], U[1][0], low, high, q, pplim.floor);
+            if (pp_counters == nullptr)
+                return;
+            if (!r.ok)
+                SotonAFDTotalFlux::soton_afd_bump(&pp_counters->other_failures);
+            else if (count_limited && r.theta < 1.0)
+                SotonAFDTotalFlux::soton_afd_bump(&pp_counters->limited_faces);
+        };
+        // Count each limited face once, from its low-side owner.
+        limit_face(-1, Fnum_lo, false);
+        limit_face(0, Fnum_hi, true);
+    }
+
+    for (int row = 0; row < 5; ++row)
+        rhs_out[row] += -(Fnum_hi[row] - Fnum_lo[row]) / h;
 }
 
 } // namespace SotonAFDFluid

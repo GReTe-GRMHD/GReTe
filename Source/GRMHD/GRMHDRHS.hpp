@@ -40,12 +40,9 @@ enum
     NUM_GRMHD_CURV_COMPS
 };
 
-//! Top-level driver tying together con2prim (GRHydroCon2Prim), curl(A)
-//! (ComputeBFromA.hpp), the dimension-by-dimension AFD+HLLE fluid sweep
-//! (GRMHDFluxes.hpp) plus geometric sources (GRMHDSources.hpp), and the
-//! vector/scalar-potential RHS (VectorPotentialRHS.hpp). Called directly
-//! from AlfvenWaveLevel::specific_eval_rhs, *alongside* (not through)
-//! CCZ4RHSWithMatter; see GRMHD.hpp for why.
+//! Computes the GRMHD right-hand side. Called from each example's
+//! specific_eval_rhs, next to CCZ4RHSWithMatter: the fluid sweep needs
+//! neighbouring cells, which a per-cell matter hook cannot give.
 //!
 //! Passes, in order:
 //!   1. B = curl(Avec) (ComputeBFromA.hpp) into `prim_mf`, then ghost fill;
@@ -105,5 +102,11 @@ ComputeBFromA::BackgroundField GRMHD_BackgroundField();
 //! Reported because each drop lowers the local order of the scheme.
 void GRMHD_AFDDropTotals(unsigned long long &lu_drops,
                          unsigned long long &nonfinite_drops);
+
+//! The full (forward-Euler) step of the level about to be advanced, for the
+//! density positivity limiter (`grmhd.use_density_pplim`, GRMHDPPLim.hpp),
+//! whose bound q = 2 * ndim * dt / dx needs it inside the RHS. Set by
+//! GRMHDAmrLevel::advance before each level's RK step.
+void GRMHD_SetPPLimTimestep(amrex::Real dt);
 
 #endif /* GRMHDRHS_HPP_ */

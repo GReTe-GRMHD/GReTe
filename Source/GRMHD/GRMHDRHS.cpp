@@ -9,6 +9,7 @@
 #include "ComputeBFromA.hpp"
 #include "Con2PrimIdealGas.hpp"
 #include "GRHydroPrimVariables.hpp"
+#include "GRMHDPPLim.hpp"
 #include "GRMHDFluxes.hpp"
 #include "GRMHDSources.hpp"
 #include "SotonAFDFluid.hpp"
@@ -136,6 +137,13 @@ ComputeBFromA::BackgroundField GRMHD_BackgroundField()
     }();
     return field;
 }
+
+namespace
+{
+amrex::Real g_pplim_dt = 0.0;
+} // namespace
+
+void GRMHD_SetPPLimTimestep(amrex::Real dt) { g_pplim_dt = dt; }
 
 void GRMHD_AFDDropTotals(unsigned long long &lu_drops,
                          unsigned long long &nonfinite_drops)
@@ -315,9 +323,19 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
     // amrex::Warning (host-only), so both are tallied atomically and
     // reported once, after the loop, instead of per-point.
     auto *const con2prim_counts = static_cast<unsigned long long *>(
-        amrex::The_Managed_Arena()->alloc(2 * sizeof(unsigned long long)));
+        amrex::The_Managed_Arena()->alloc(3 * sizeof(unsigned long long)));
     con2prim_counts[0] = 0;
     con2prim_counts[1] = 0;
+    con2prim_counts[2] = 0; // [2]: projected by grmhd.apply_cons_floors
+
+    // `grmhd.apply_cons_floors`: project (dens, scon, tau) onto the
+    // admissible cone (S^2 <= (dens + tau)^2, tau >= sqrt(gamma) B^2 / 2)
+    // before con2prim (GRMHDPPLim::project_cons_admissible, after RAKI).
+    bool apply_cons_floors = false;
+    {
+        amrex::ParmParse pp("grmhd");
+        pp.query("apply_cons_floors", apply_cons_floors);
+    }
 
     for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
     {
@@ -331,6 +349,8 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
             write_reset ? cons_reset_mf->array(mfi) : Array4<Real>{};
         unsigned long long *const fail_counter  = con2prim_counts;
         unsigned long long *const reset_counter = con2prim_counts + 1;
+        unsigned long long *const proj_counter  = con2prim_counts + 2;
+        const bool floors                       = apply_cons_floors;
 
         ParallelFor(
             bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
@@ -343,18 +363,30 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                                        prim(ix, iy, iz, p_Bvecy) * sg,
                                        prim(ix, iy, iz, p_Bvecz) * sg};
 
+                GRMHDConsState cons_in = cons;
+                const bool projected =
+                    floors &&
+                    GRMHDPPLim::project_cons_admissible(cons_in, Bcons, g);
+
                 GRMHDPrimState result{};
                 GRMHDConsState cons_atmo{};
                 bool atmo_reset = false;
                 const bool ok = Con2PrimIdealGas::recover_with_fallback(
-                    c2p_params, cons, Bcons, g, result, cons_atmo, atmo_reset);
+                    c2p_params, cons_in, Bcons, g, result, cons_atmo,
+                    atmo_reset);
                 if (!ok)
                 {
                     SotonAFDTotalFlux::soton_afd_bump(fail_counter);
                 }
-                if (atmo_reset && valid_bx.contains(ix, iy, iz))
-                {
+                const bool in_valid = valid_bx.contains(ix, iy, iz);
+                if (projected && in_valid)
+                    SotonAFDTotalFlux::soton_afd_bump(proj_counter);
+                if (atmo_reset && in_valid)
                     SotonAFDTotalFlux::soton_afd_bump(reset_counter);
+                // cons_atmo is the projected state, or the atmosphere's
+                // after a reset.
+                if ((atmo_reset || projected) && in_valid)
+                {
                     if (write_reset)
                     {
                         cons_reset(ix, iy, iz, c_dens)  = cons_atmo.dens;
@@ -376,10 +408,17 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
     }
 
     amrex::Gpu::streamSynchronize();
-    long counts[2] = {static_cast<long>(con2prim_counts[0]),
-                      static_cast<long>(con2prim_counts[1])};
+    long counts[3] = {static_cast<long>(con2prim_counts[0]),
+                      static_cast<long>(con2prim_counts[1]),
+                      static_cast<long>(con2prim_counts[2])};
     amrex::The_Managed_Arena()->free(con2prim_counts);
-    amrex::ParallelDescriptor::ReduceLongSum(counts, 2);
+    amrex::ParallelDescriptor::ReduceLongSum(counts, 3);
+    if (counts[2] != 0)
+    {
+        amrex::Print() << "GRMHD_RecoverPrimitives: projected " << counts[2]
+                       << " point(s) onto the admissible cone "
+                          "(grmhd.apply_cons_floors)\n";
+    }
     if (counts[0] != 0)
     {
         amrex::Print() << "GRMHD_RecoverPrimitives: con2prim failed and could "
@@ -429,9 +468,35 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         afd_counters->nonfinite_drops = 0;
     }
 
-    // Passes 1+1b+2 (curl(Avec) -> B, then con2prim): factored out into
-    // GRMHD_RecoverPrimitives so GRMHDAmrLevel can call it directly;
-    // see that function's declaration in GRMHDRHS.hpp.
+    // `grmhd.use_density_pplim`: density positivity limiter on the AFD
+    // fluxes (GRMHDPPLim.hpp, after RAKI). Needs the level's full step
+    // (GRMHD_SetPPLimTimestep) and an SSP integrator, which
+    // GRMHDAmrLevel::advance enforces (grmhd.rk_order = 3).
+    GRMHDPPLim::Options pplim{};
+    {
+        amrex::ParmParse pp("grmhd");
+        pp.query("use_density_pplim", pplim.enabled);
+        pp.query("pplim_density_floor", pplim.floor);
+        pplim.dimensions = AMREX_SPACEDIM;
+        pp.query("pplim_dimensions", pplim.dimensions);
+    }
+    GRMHDPPLim::Counters *pp_counters = nullptr;
+    if (pplim.enabled)
+    {
+        if (!use_afd)
+            amrex::Abort("grmhd.use_density_pplim needs the Soton AFD fluid "
+                         "path (grmhd.use_soton_afd = 1)");
+        if (!(g_pplim_dt > 0.0))
+            amrex::Abort("grmhd.use_density_pplim: no timestep set -- the "
+                         "level class must call GRMHD_SetPPLimTimestep "
+                         "(GRMHDAmrLevel::advance does)");
+        pplim.dt    = g_pplim_dt;
+        pp_counters = static_cast<GRMHDPPLim::Counters *>(
+            amrex::The_Managed_Arena()->alloc(sizeof(GRMHDPPLim::Counters)));
+        *pp_counters = GRMHDPPLim::Counters{};
+    }
+
+    // Passes 1, 1b and 2.
     GRMHD_RecoverPrimitives(state_mf, prim_mf, metric_mf, geom, con2prim, dx,
                             use_soton_afd);
 
@@ -448,6 +513,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         const Array4<Real> &rhs               = rhs_mf.array(mfi);
         const bool afd                        = use_afd;
         SotonAFDTotalFlux::SotonAFDDropCounters *const counters = afd_counters;
+        GRMHDPPLim::Counters *const pp_ctr = pp_counters;
 
         ParallelFor(
             bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
@@ -521,7 +587,8 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
                         SotonAFDFluid::add_flux_divergence(
                             direction, dxv, prim_at, cons_at, pot_at,
                             bcached_at, metric_off_at, adiabatic_gamma,
-                            force_minmod, rhs_fluid, counters);
+                            force_minmod, rhs_fluid, counters, pplim,
+                            pp_ctr);
                     }
                     else
                     {
@@ -667,10 +734,33 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
             });
     }
 
-    // --- Correction-drop counters, per RHS evaluation.
-    // A silently non-zero drop count is how an order loss hides, so it is
-    // printed whenever it moves; the running totals stay available through
-    // GRMHD_AFDDropTotals for a driver that prints its own per-step line. ---
+    if (pp_counters != nullptr)
+    {
+        amrex::Gpu::streamSynchronize();
+        long c[3] = {static_cast<long>(pp_counters->limited_faces),
+                     static_cast<long>(pp_counters->cfl_failures),
+                     static_cast<long>(pp_counters->other_failures)};
+        amrex::The_Managed_Arena()->free(pp_counters);
+        amrex::ParallelDescriptor::ReduceLongSum(c, 3);
+        if (c[1] != 0)
+            amrex::Abort("grmhd.use_density_pplim: q * a > 1 at " +
+                         std::to_string(c[1]) +
+                         " face(s), q = 2 * ndim * dt / dx. Reduce "
+                         "evolution.dt_multiplier to <= 1 / (2 * ndim)");
+        if (c[2] != 0)
+            amrex::Abort("grmhd.use_density_pplim: no admissible flux blend "
+                         "at " +
+                         std::to_string(c[2]) +
+                         " face(s) (the first-order update itself leaves "
+                         "dens below grmhd.pplim_density_floor, or the "
+                         "input is not finite)");
+        if (c[0] != 0)
+            amrex::Print() << "GRMHD_ComputeRHS: density PP limiter blended "
+                           << c[0] << " face(s)\n";
+    }
+
+    // --- AFD correction-drop counters: printed whenever they are non-zero,
+    // since each drop lowers the local order. ---
     if (afd_counters != nullptr)
     {
         amrex::Gpu::streamSynchronize();

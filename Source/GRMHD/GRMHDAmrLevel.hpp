@@ -58,6 +58,15 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! class that needs its own post-advance work should call this too.
     void specific_advance() override;
 
+    //! GRAmrLevel::advance with a selectable Runge-Kutta order,
+    //! `grmhd.rk_order` = 4 (default, classical RK4, GRAmrLevel's own
+    //! choice, used unchanged) or 3 (AMReX's SSPRK3). Also hands the level's
+    //! dt to the RHS for the density positivity limiter, which requires
+    //! rk_order = 3: its bound holds per forward-Euler step, and only an
+    //! SSP integrator is a convex combination of those.
+    amrex::Real advance(amrex::Real time, amrex::Real dt, int iteration,
+                        int ncycle) override;
+
   protected:
     std::unique_ptr<amrex::MultiFab> m_prim_mf;
     std::unique_ptr<amrex::MultiFab> m_metric_mf;
