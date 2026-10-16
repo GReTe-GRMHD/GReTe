@@ -62,19 +62,25 @@ grmhd.afd_force_minmod  = 1
 evolution.num_ghosts    = 5
 
 # --- domain ---
-# Grid spacing 1.0 / 0.5 / 0.25 on levels 0 / 1 / 2 (refinement ratio 2):
-# finest dx = 0.25 code length (~0.37 km), ~41 cells across a star.
-amr.n_cell            = 128 128 64
-amr.max_level         = 2
+# 7 levels, refinement ratio 2: dx = 16 / 8 / 4 / 2 / 1 / 0.5 / 0.25 on
+# levels 0..6, finest dx = 0.25 code length (~0.37 km), ~41 cells per
+# stellar radius. The domain is a 768^3 cube, x, y, z in [-384, 384]
+# about its centre (same outer extent as RAKI's dx025 BNS runs), but the
+# coarse levels are cheap: the finest level dominates the cost.
+amr.n_cell            = 48 48 48
+amr.max_level         = 6
 amr.blocking_factor   = 16
 amr.n_proper          = 2
-geometry.prob_extent  = 128.0 128.0 64.0
+geometry.prob_extent  = 768.0 768.0 768.0
 geometry.is_periodic  = 0 0 0
 boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
 boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
 
 # --- refinement: a sphere per star, radius per level ---
-bns.refine_radius = 22.0 14.0
+# Entry i is the radius around each star that becomes level i+1 (the ET
+# Meudon BNS gallery / RAKI ladder, with the finest sphere at ~1.4
+# R_star so the surface sits well inside level 6).
+bns.refine_radius = 240.0 120.0 60.0 30.0 20.0 14.0
 
 # --- star tracking (Examples/BNS/NSTracker.hpp) ---
 nstracker.enabled      = 1

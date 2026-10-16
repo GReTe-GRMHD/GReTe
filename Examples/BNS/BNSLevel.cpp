@@ -323,22 +323,33 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
     for (int d = 0; d < AMREX_SPACEDIM; ++d)
         centre[d] = 0.5 * (Geom().ProbLo(d) + Geom().ProbHi(d));
 
-    // One cheap LORENE metadata read (single point) for the separation
-    // and stellar radius; StdoutSilencer keeps it quiet.
-    const BNSInitialData::params_t params =
-        SimulationParameters::initial_params();
-    double x0[1] = {0.0};
-    double y0[1] = {0.0};
-    double z0[1] = {0.0};
-    const bns::LoreneBinNSData meta =
-        bns::read_lorene_bin_ns(1, x0, y0, z0, params.id_file.c_str());
-
-    const double cu       = bns::LoreneUnits::coord_unit; // code length -> km
-    const amrex::Real half = 0.5 * meta.dist_mass / cu;   // km -> code
-    const amrex::Real r_star =
-        std::max({meta.rad1_x_comp, meta.rad1_y, meta.rad1_z,
-                  meta.rad1_x_opp}) /
-        cu;
+    // Separation and stellar radius from the LORENE file (a single-point
+    // read; StdoutSilencer keeps it quiet). Read once: tag_cells runs on
+    // every level at every regrid, and each read rebuilds the whole
+    // Bin_NS from the file.
+    struct StarGeometry
+    {
+        amrex::Real half;   //!< half the separation, code length
+        amrex::Real r_star; //!< stellar radius, code length
+    };
+    static const StarGeometry geometry = []
+    {
+        const BNSInitialData::params_t params =
+            SimulationParameters::initial_params();
+        double x0[1] = {0.0};
+        double y0[1] = {0.0};
+        double z0[1] = {0.0};
+        const bns::LoreneBinNSData meta =
+            bns::read_lorene_bin_ns(1, x0, y0, z0, params.id_file.c_str());
+        const double cu = bns::LoreneUnits::coord_unit; // code length -> km
+        return StarGeometry{
+            0.5 * meta.dist_mass / cu,
+            std::max({meta.rad1_x_comp, meta.rad1_y, meta.rad1_z,
+                      meta.rad1_x_opp}) /
+                cu};
+    }();
+    const amrex::Real half   = geometry.half;
+    const amrex::Real r_star = geometry.r_star;
 
     // Star centres in the domain-centre-relative frame that
     // Coordinates::compute_coord() returns below (out = (i+0.5)*dx -
