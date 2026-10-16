@@ -1,3 +1,14 @@
+# =====================================================================
+# WARNING: THIS RUN DOES NOT CURRENTLY COMPLETE.
+# The tagging itself works (level 1 covers ~50% and level 2 ~19% of the
+# domain, along the shear layers), but the evolution aborts with
+# "NaN in GRAmrLevel::post_timestep" in the first coarse step, after
+# con2prim fails on the refined levels (from level 1's first step on).
+# This is an open AMR issue, not a DensTagger bug (see
+# planning/kh_dens_tagger_nan_investigation.md). This file reproduces it;
+# use params_2d_smoke.txt (max_level = 0) for a run that completes.
+# =====================================================================
+#
 # AMR smoke test: identical to params_2d_smoke.txt (pure-hydro, low
 # resolution, a handful of steps -- see that file's/params_2d.txt's
 # comments for the full physics documentation/references) except
