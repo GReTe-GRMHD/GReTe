@@ -133,7 +133,8 @@ struct BNSIdMeta
             }
             amrex::Vector<char> buf;
             amrex::ParallelDescriptor::ReadAndBcastFile(f, buf);
-            std::istringstream iss(std::string(buf.dataPtr(), buf.size()));
+            // ReadAndBcastFile NUL-terminates the buffer: stop there.
+            std::istringstream iss(std::string(buf.dataPtr()));
             BNSIdMeta m;
             if (!m.read(iss))
                 amrex::Abort("bns: could not parse " + f);
