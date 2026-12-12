@@ -8,39 +8,53 @@
 #include "GRMHDAmrLevel.hpp"
 
 #include "GRMHDRHS.hpp"
+#include "GRMHDStateInterp.hpp"
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
 #include "StateVariables.hpp"
 #include <AMReX_Interpolater.H>
 #include <AMReX_StateDescriptor.H>
 
+#include <string>
+
 using namespace amrex;
 
 void GRMHDAmrLevel::state_variable_set_up()
 {
-    // Unchanged: BCs, ghost width, names, and the project-wide default
-    // interpolater (cell_quartic_interp) for every component; see
-    // this function's declaration in GRMHDAmrLevel.hpp for why the rest
-    // of this function then overrides part of that.
+    // BCs, ghost width and names as in GRTeclyn.
     GRAmrLevel::state_variable_set_up();
 
-    // desc_lst is a *static* protected member of amrex::AmrLevel (see
-    // AMReX_AmrLevel.H), inherited all the way down to here, GRAmrLevel
-    // already writes to it directly the same way, no GRTeclyn changes
-    // needed for this to work.
-    const StateDescriptor &desc = desc_lst[state_index];
+    // One interpolater object for all components; see GRMHDStateInterp.hpp.
+    //
+    // grmhd.matter_interp = cons (default) | quartic | pc
+    //   quartic reproduces plain GRTeclyn.
+    std::string matter = "cons";
+    {
+        ParmParse pp("grmhd");
+        pp.query("matter_interp", matter);
+    }
+    GRMHDStateInterp::MatterInterp mi{};
+    if (matter == "cons" || matter == "conservative")
+        mi = GRMHDStateInterp::MatterInterp::conservative;
+    else if (matter == "quartic")
+        mi = GRMHDStateInterp::MatterInterp::quartic;
+    else if (matter == "pc")
+        mi = GRMHDStateInterp::MatterInterp::pc;
+    else
+        amrex::Abort("grmhd.matter_interp must be cons, quartic or pc");
+    grmhd_state_interp.define(NUM_CCZ4_VARS, NUM_VARS, mi);
+    amrex::Print() << "GRMHDAmrLevel: CCZ4 sector [0," << NUM_CCZ4_VARS
+                   << ") quartic, matter sector [" << NUM_CCZ4_VARS << ","
+                   << NUM_VARS << ") " << matter << " interpolation\n";
 
-    // Re-register the matter-sector component range with the same
-    // name/BC/boundary-fill GRAmrLevel::state_variable_set_up() just set
-    // (read back via the accessors below), but with an explicit
-    // interpolater override. StateDescriptor::setComponent() is a plain
-    // per-component overwrite (see AMReX_StateDescriptor.cpp), safe to
-    // call again for components already configured by the line above.
-    for (int icomp = NUM_CCZ4_VARS; icomp < NUM_VARS; ++icomp)
+    // desc_lst is a static protected member of amrex::AmrLevel.
+    // StateDescriptor::setComponent() is a plain per-component overwrite.
+    const StateDescriptor &desc = desc_lst[state_index];
+    for (int icomp = 0; icomp < NUM_VARS; ++icomp)
     {
         desc_lst.setComponent(state_index, icomp, desc.name(icomp),
                               desc.getBC(icomp), desc.bndryFill(icomp),
-                              &cell_cons_interp);
+                              &grmhd_state_interp);
     }
 }
 
@@ -117,25 +131,29 @@ void GRMHDAmrLevel::extract_adm_metric(const amrex::MultiFab &state_mf)
 
 void GRMHDAmrLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
 {
-    // After a regrid, state_new has just been FillPatch'd/
-    // FillCoarsePatch'd by the framework (GRAmrLevel::init), so it's a
-    // valid conserved state. m_prim_mf has not been touched by any of
-    // that, ensure_aux_multifabs() below will reallocate it (since its
-    // BoxArray no longer matches) with whatever memory the arena
-    // recycles, not zeroed or interpolated from anything. That memory
-    // then gets used directly as con2prim's Newton seed AND as the
-    // source of the B field it treats as physical input (see
-    // GRMHDRHS.hpp's GRMHD_RecoverPrimitives), so a stale/garbage value
-    // there is not just a bad guess; it can make the recovery problem
-    // itself ill-posed. Zero it and recover for real before anything
-    // else gets a chance to read it.
+    // The regrid fills state_new only. m_prim_mf is reallocated with
+    // arbitrary memory, which con2prim would read as its initial guess and
+    // its magnetic field, so recover the primitives first.
+    recover_primitives_from_state();
+}
+
+void GRMHDAmrLevel::specific_post_restart()
+{
+    // A checkpoint stores only the conserved state. AMReX calls
+    // post_restart() after all levels have been read, so the FillPatch below
+    // can use the coarser levels.
+    recover_primitives_from_state();
+}
+
+void GRMHDAmrLevel::recover_primitives_from_state()
+{
     ensure_aux_multifabs();
     m_prim_mf->setVal(0.0);
 
     MultiFab &state_new = get_new_data(state_index);
-    // The regrid only fills state_new's valid cells; its ghosts are left
-    // uninitialised, yet GRMHD_RecoverPrimitives runs con2prim over the
-    // ghost region too (zero metric -> RePrimAnd throws). Recover from a
+    // state_new's ghosts are not filled (regrid/restart only set the valid
+    // cells), yet GRMHD_RecoverPrimitives runs con2prim over the ghost
+    // region too (zero metric -> invalid input). Recover from a
     // FillPatch'd copy instead.
     MultiFab state_filled(state_new.boxArray(), state_new.DistributionMap(),
                           state_new.nComp(), state_new.nGrow());

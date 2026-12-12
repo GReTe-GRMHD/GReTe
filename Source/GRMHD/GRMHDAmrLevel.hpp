@@ -21,25 +21,14 @@ class GRMHDAmrLevel : public GRAmrLevel
   public:
     using GRAmrLevel::GRAmrLevel;
 
-    //! Registers the same state descriptor GRAmrLevel::state_variable_set_up()
-    //! does (all BCs, ghost width, etc., calls it first, unchanged),
-    //! then overrides the regrid/ghost-fill interpolater for just the
-    //! matter-sector component range [NUM_CCZ4_VARS, NUM_VARS) from
-    //! GRTeclyn's project-wide default (`cell_quartic_interp`, a plain
-    //! 4th-order fit with no conservation or limiting) to
-    //! `cell_cons_interp` (conservative, limited, 2nd order).
+    //! Calls GRAmrLevel::state_variable_set_up(), then gives every
+    //! component the interpolater `grmhd_state_interp`
+    //! (GRMHDStateInterp.hpp): `cell_quartic_interp` for the CCZ4 variables
+    //! and `cell_cons_interp` (conservative, limited, 2nd order) for the
+    //! matter variables, selectable with grmhd.matter_interp.
     //!
-    //! Why: an A/B test on the KelvinHelmholtz example (see
-    //! planning/grete_dens_tagger_plan.md) showed quartic
-    //! coarse-to-fine prolongation of the conserved fluid state
-    //! (dens/scon/tau) overshoots at the steep KH shear layer, exactly
-    //! where DensTagger refines, producing values outside con2prim's
-    //! recoverable region and causing ~172,000 con2prim failures over 3
-    //! steps. Swapping to a conservative, limited interpolater for just
-    //! that component range dropped that to zero, with CCZ4's geometry
-    //! sector (chi, h_ij, K, A_ij, lapse, shift, Theta, Gamma) left on
-    //! quartic, since it benefits from the higher-order smoothness and
-    //! isn't the source of the problem.
+    //! Quartic prolongation of dens/scon/tau overshoots at steep gradients
+    //! and produces states con2prim cannot recover.
     //!
     //! This hides the static GRAmrLevel function of the same name, so an
     //! example's variableSetUp() calls this version.
@@ -49,6 +38,11 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! GRMHD_RecoverPrimitives). A derived class overriding this must call
     //! it first.
     void specific_post_regrid(int a_lbase, int a_new_finest) override;
+
+    //! A checkpoint holds only the conserved state: rebuild the
+    //! auxiliary MultiFabs and recover the primitives, as after a regrid.
+    //! A derived class overriding this must call it first.
+    void specific_post_restart() override;
 
   protected:
     std::unique_ptr<amrex::MultiFab> m_prim_mf;
@@ -65,6 +59,10 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! conformal state into m_metric_mf/m_curv_mf (component layout in
     //! GRMHDRHS.hpp). Called once per RHS evaluation.
     void extract_adm_metric(const amrex::MultiFab &state_mf);
+
+    //! (Re)allocate the auxiliary MultiFabs and fill m_prim_mf by con2prim
+    //! from a ghost-filled copy of state_new (post-regrid, post-restart).
+    void recover_primitives_from_state();
 };
 
 #endif /* GRMHDAMRLEVEL_HPP_ */
