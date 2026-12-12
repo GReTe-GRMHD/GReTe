@@ -14,6 +14,7 @@
 #include "GRParmParse.hpp"
 #include "MovingPunctureGauge.hpp"
 
+#include "BNSIdMeta.hpp"
 #include "BNSInitialData.hpp"
 #include "LoreneBinNSReader.hpp"
 #include "LoreneUnits.hpp"
@@ -35,7 +36,9 @@ class SimulationParameters
 
         GRParmParse pp;
         BNSInitialData::params_t ip;
-        pp.get("bns.id_file", ip.id_file);
+        // Only the LORENE converter reads the file; an evolution started
+        // from a converted checkpoint (amr.restart) does not need it.
+        pp.query("bns.id_file", ip.id_file);
         // bns.eos_gamma / bns.eos_k are optional and come from the
         // LORENE file by default (see initial_params); plain query, not
         // queryAdd, so that "not given" stays distinguishable.
@@ -82,21 +85,14 @@ class SimulationParameters
     {
         GRParmParse pp;
         BNSInitialData::params_t p;
-        pp.get("bns.id_file", p.id_file);
+        pp.query("bns.id_file", p.id_file);
         pp.get("bns.rho_atmo", p.rho_atmo);
 
-        const double origin[1] = {0.0};
-        const bns::LoreneBinNSData d =
-            bns::read_lorene_bin_ns(1, origin, origin, origin, p.id_file.c_str());
-        if (d.gamma_poly2 != d.gamma_poly1 || d.kappa_poly2 != d.kappa_poly1)
-        {
-            amrex::Abort("bns: the two stars in " + p.id_file +
-                         " have different polytropes; only a single "
-                         "EOS is supported");
-        }
-        p.eos_gamma = d.gamma_poly1;
-        p.eos_k = bns::LoreneUnits::kappa_si_to_code(d.kappa_poly1,
-                                                     d.gamma_poly1);
+        // From the converted checkpoint (amr.restart) or, in a LORENE
+        // build, from the file itself; see BNSIdMeta.hpp.
+        const bns::BNSIdMeta &meta = bns::BNSIdMeta::get();
+        p.eos_gamma = meta.eos_gamma;
+        p.eos_k     = meta.eos_k;
 
         const auto check_override = [&](const char *key, double from_file)
         {

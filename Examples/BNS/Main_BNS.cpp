@@ -38,6 +38,20 @@ int runGRTeclyn()
     pp.get("evolution.max_steps", max_steps);
     amr.init(0., stop_time);
 
+    // Tools/LoreneToAMReX: evaluate the initial data (incl. the initial
+    // regrid ladder), write it as a checkpoint and stop. The evolution
+    // then restarts from that checkpoint without LORENE.
+    int id_checkpoint_only = 0;
+    pp.query("bns.id_checkpoint_only", id_checkpoint_only);
+    if (id_checkpoint_only != 0)
+    {
+        amr.checkPoint();
+        amrex::Print() << "bns: initial data written as checkpoint at step "
+                       << amr.levelSteps(0) << ", t = " << amr.cumTime()
+                       << "; restart the evolution from it.\n";
+        return 0;
+    }
+
     while ((amr.okToContinue() != 0) &&
            (amr.levelSteps(0) < max_steps || max_steps < 0) &&
            (amr.cumTime() < stop_time || stop_time < 0.0))
