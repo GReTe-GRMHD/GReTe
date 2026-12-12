@@ -50,6 +50,13 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! A derived class overriding this should call it too.
     void specific_advance() override;
 
+    //! GRAmrLevel::post_timestep with one change: covered coarse cells of
+    //! the matter variables are restored from the fine level by a volume
+    //! average, which is conservative and creates no new extrema. CCZ4 keeps
+    //! GRTeclyn's 4th-order operator.
+    //! grmhd.matter_restrict = average (default) | fourth (= GRTeclyn).
+    void post_timestep(int iteration) override;
+
     //! GRAmrLevel::advance with a selectable Runge-Kutta order,
     //! `grmhd.rk_order` = 4 (default, classical RK4, GRAmrLevel's own
     //! choice, used unchanged) or 3 (AMReX's SSPRK3). Also hands the level's

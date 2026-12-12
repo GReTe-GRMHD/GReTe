@@ -332,10 +332,19 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
     // admissible cone (S^2 <= (dens + tau)^2, tau >= sqrt(gamma) B^2 / 2)
     // before con2prim (GRMHDPPLim::project_cons_admissible, after RAKI).
     bool apply_cons_floors = false;
+    // `grmhd.c2p_debug = N`: print the first N genuine (dense / non-finite)
+    // failures of each call with their position and state. Diagnostic.
+    int c2p_debug = 0;
     {
         amrex::ParmParse pp("grmhd");
         pp.query("apply_cons_floors", apply_cons_floors);
+        pp.query("c2p_debug", c2p_debug);
     }
+    auto *const dbg_counter = static_cast<unsigned long long *>(
+        amrex::The_Managed_Arena()->alloc(sizeof(unsigned long long)));
+    *dbg_counter = 0;
+    const auto prob_lo = geom.ProbLoArray();
+    const auto prob_hi = geom.ProbHiArray();
 
     for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
     {
@@ -351,6 +360,8 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
         unsigned long long *const reset_counter = con2prim_counts + 1;
         unsigned long long *const proj_counter  = con2prim_counts + 2;
         const bool floors                       = apply_cons_floors;
+        const int dbg_max                       = c2p_debug;
+        unsigned long long *const dbg_ctr       = dbg_counter;
 
         ParallelFor(
             bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
@@ -374,11 +385,30 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                 const bool ok = Con2PrimIdealGas::recover_with_fallback(
                     c2p_params, cons_in, Bcons, g, result, cons_atmo,
                     atmo_reset);
+                const bool in_valid = valid_bx.contains(ix, iy, iz);
                 if (!ok)
                 {
                     SotonAFDTotalFlux::soton_afd_bump(fail_counter);
+                    if (dbg_max > 0 &&
+                        amrex::Gpu::Atomic::Add(dbg_ctr, 1ULL) <
+                            static_cast<unsigned long long>(dbg_max))
+                    {
+                        // domain-centre-relative coordinates
+                        const Real x = (ix + 0.5) * dx -
+                                       0.5 * (prob_lo[0] + prob_hi[0]);
+                        const Real y = (iy + 0.5) * dx -
+                                       0.5 * (prob_lo[1] + prob_hi[1]);
+                        const Real z = (iz + 0.5) * dx -
+                                       0.5 * (prob_lo[2] + prob_hi[2]);
+                        AMREX_DEVICE_PRINTF(
+                            "c2p_debug dx=%g x=(%g,%g,%g) valid=%d "
+                            "D=%.6e tau=%.6e S=(%.4e,%.4e,%.4e) sg=%.6e "
+                            "alpha=%.6e B=(%.3e,%.3e,%.3e) D/sg=%.6e\n",
+                            dx, x, y, z, int(in_valid), cons.dens, cons.tau,
+                            cons.sconx, cons.scony, cons.sconz, sg, g.alpha,
+                            Bcons[0], Bcons[1], Bcons[2], cons.dens / sg);
+                    }
                 }
-                const bool in_valid = valid_bx.contains(ix, iy, iz);
                 if (projected && in_valid)
                     SotonAFDTotalFlux::soton_afd_bump(proj_counter);
                 if (atmo_reset && in_valid)
@@ -412,6 +442,7 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                       static_cast<long>(con2prim_counts[1]),
                       static_cast<long>(con2prim_counts[2])};
     amrex::The_Managed_Arena()->free(con2prim_counts);
+    amrex::The_Managed_Arena()->free(dbg_counter);
     amrex::ParallelDescriptor::ReduceLongSum(counts, 3);
     if (counts[2] != 0)
     {
