@@ -353,6 +353,16 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                 // Bx,By,Bz keep the values from pass 1.
             });
     }
+    amrex::Gpu::streamSynchronize();
+    if (*con2prim_failures != 0)
+    {
+        amrex::Print() << "GRMHD_RecoverPrimitives: con2prim failed and could not "
+                          "be corrected at "
+                       << *con2prim_failures
+                       << " grid point(s) this call (atmosphere "
+                          "applied internally).\n";
+    }
+    amrex::The_Managed_Arena()->free(con2prim_failures);
 }
 
 void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
@@ -393,16 +403,6 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
         afd_counters->nonfinite_drops = 0;
     }
 
-    amrex::Gpu::streamSynchronize();
-    if (*con2prim_failures != 0)
-    {
-        amrex::Print() << "GRMHD_ComputeRHS: con2prim failed and could not "
-                          "be corrected at "
-                       << *con2prim_failures
-                       << " grid point(s) this RHS evaluation (atmosphere "
-                          "applied internally).\n";
-    }
-    amrex::The_Managed_Arena()->free(con2prim_failures);
 
     // --- Pass 3 (device): dimension-by-dimension AFD+HLLE fluid sweep,
     // plus geometric sources, into rhs_mf's dens/scon/tau. ---
