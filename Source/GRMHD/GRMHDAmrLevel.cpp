@@ -16,6 +16,8 @@
 #include <AMReX_StateDescriptor.H>
 
 #include <string>
+#include <AMReX_MultiFabUtil.H>
+#include <AMReX_ParmParse.H>
 
 using namespace amrex;
 
@@ -165,4 +167,58 @@ void GRMHDAmrLevel::recover_primitives_from_state()
     const Real dx = Geom().CellSize(0);
     GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
                             *m_con2prim, dx);
+}
+
+void GRMHDAmrLevel::post_timestep(int /*iteration*/)
+{
+    BL_PROFILE("GRMHDAmrLevel::post_timestep()");
+    static const bool matter_average = []
+    {
+        std::string mode = "average";
+        ParmParse pp("grmhd");
+        pp.query("matter_restrict", mode);
+        if (mode != "average" && mode != "fourth")
+            amrex::Abort("grmhd.matter_restrict must be average or fourth");
+        amrex::Print() << "GRMHDAmrLevel: matter fine->coarse restriction: "
+                       << mode << "\n";
+        return mode == "average";
+    }();
+
+    const int lev = Level();
+    if (lev < parent->finestLevel())
+    {
+        auto &fine_level      = parent->getLevel(lev + 1);
+        MultiFab &state_fine   = fine_level.get_new_data(state_index);
+        MultiFab &state_coarse = get_new_data(state_index);
+        const Real t           = get_state_data(state_index).curTime();
+
+        const IntVect ratio = parent->refRatio(lev);
+        AMREX_ASSERT(ratio == 2 || ratio == 4);
+        if (ratio == 2)
+        {
+            // one ghost cell for the high-order interpolation below
+            FillPatch(fine_level, state_fine, 1, t, state_index, 0,
+                      state_fine.nComp());
+        }
+
+        const int ncomp_4th = matter_average ? NUM_CCZ4_VARS : NUM_VARS;
+        FourthOrderInterpFromFineToCoarse(state_coarse, 0, ncomp_4th,
+                                          state_fine, ratio);
+        if (matter_average)
+        {
+            amrex::average_down(state_fine, state_coarse, NUM_CCZ4_VARS,
+                                NUM_VARS - NUM_CCZ4_VARS, ratio);
+        }
+    }
+
+    if (nan_check)
+    {
+        MultiFab &state_new = get_new_data(state_index);
+        if (state_new.contains_nan(0, state_new.nComp(), IntVect(0), true))
+        {
+            amrex::Abort("NaN in GRMHDAmrLevel::post_timestep");
+        }
+    }
+
+    specific_post_timestep();
 }

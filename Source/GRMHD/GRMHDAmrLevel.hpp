@@ -44,6 +44,16 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! A derived class overriding this must call it first.
     void specific_post_restart() override;
 
+    //! GRAmrLevel::post_timestep with one change: the covered coarse cells
+    //! of the MATTER sector are restored from the fine level by a plain
+    //! volume average (amrex::average_down: conservative, no new extrema)
+    //! instead of GRTeclyn's unlimited 4th-order fine->coarse
+    //! interpolation, which over/undershoots at sharp matter surfaces
+    //! (e.g. negative tau in covered cells at a stellar surface). CCZ4
+    //! keeps the 4th-order operator.
+    //! grmhd.matter_restrict = average (default) | fourth (= GRTeclyn).
+    void post_timestep(int iteration) override;
+
   protected:
     std::unique_ptr<amrex::MultiFab> m_prim_mf;
     std::unique_ptr<amrex::MultiFab> m_metric_mf;
