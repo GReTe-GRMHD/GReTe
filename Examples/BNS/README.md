@@ -53,9 +53,13 @@ interfere with each other.
 ### 2. Convert the initial data (once per parameter file)
 
 Run from `Examples/BNS`, because `bns.id_file` is a relative path
-(`et_id/G2_I12vs12_D4R33T21_45km.resu`, included in the repository):
+(`et_id/G2_I12vs12_D4R33T21_45km.resu`). The file is not in the
+repository: download it first (see [`et_id/README.md`](et_id/README.md)):
 
 ```bash
+(cd et_id && curl -LO https://einsteintoolkit.org/gallery/bns/G2_I12vs12_D4R33T21_45km.resu.xz \
+          && unxz G2_I12vs12_D4R33T21_45km.resu.xz)
+
 mpirun -np 8 ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
     params_bns_lowres.txt bns.id_checkpoint_only=1 amr.check_file=bns_lowres_id_chk
 # -> bns_lowres_id_chk00000/  (AMReX checkpoint + BNSIdMeta), then stops
@@ -155,7 +159,8 @@ stars start at x ≈ ±15.22 and have R_star ≈ 10.3.
 - `ColdPolytropeEOS.hpp`: `P = K rho^Gamma` with cold `eps`.
 - `LoreneUnits.hpp`: SI/MKSA → geometric units (ported from
   `Bin_NS.cc:55-74`).
-- `et_id/`: the Meudon gallery file `G2_I12vs12_D4R33T21_45km.resu`.
+- `et_id/`: where the initial-data file `G2_I12vs12_D4R33T21_45km.resu`
+  goes. It is downloaded, not tracked; see `et_id/README.md`.
 
 **Converter build (`Tools/LoreneToAMReX/GNUmakefile`):** the same
 sources with `-DHAVE_LORENE` and the LORENE/FFTW/GSL/LAPACK link line.
@@ -174,6 +179,13 @@ LORENE_HOME=/path/to/LORENE BNS_ID_FILE=Examples/BNS/et_id/G2_I12vs12_D4R33T21_4
 
 The smoke test's built-in defaults for `LORENE_HOME` / `BNS_ID_FILE`
 are paths on one developer machine, so set both explicitly.
+
+## Licences
+
+`NSTracker.hpp` and the LORENE bridge (`LoreneBinNSReader.cpp`,
+`LoreneUnits.hpp`, `BNSDecomposition.hpp`) are derived from GPLv2+
+Einstein Toolkit thorns, and the converter links LORENE (GPLv2+). See
+`THIRD_PARTY.md` in the repository root.
 
 ## LORENE compatibility
 

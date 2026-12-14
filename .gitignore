@@ -40,3 +40,7 @@ tmp_build_dir/
 out_ot/
 parameters_and_version.txt
 tmp_build_lorene_to_amrex/
+
+# LORENE initial data: downloaded, not tracked (see Examples/BNS/et_id/README.md)
+Examples/BNS/et_id/*.resu
+Examples/BNS/et_id/*.resu.xz
