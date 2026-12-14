@@ -91,6 +91,7 @@ void GRMHDPrimitiveOutput::compute_field(
     const auto &B_arrays     = B_mf.arrays();
     const Real dx            = geomdata.CellSize(0);
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
+    const bool curl_c = ComputeBFromA::centred_from_params();
 
     ParallelFor(
         B_mf, [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
@@ -137,7 +138,7 @@ void GRMHDPrimitiveOutput::compute_field(
             }
             Real B[3];
             ComputeBFromA::curl(Az_y, Ay_z, Ax_z, Az_x, Ay_x, Ax_y, dx,
-                                std::sqrt(det), background, B);
+                                std::sqrt(det), background, B, curl_c);
             B_arrays[box_no](ix, iy, iz, 0) = B[0];
             B_arrays[box_no](ix, iy, iz, 1) = B[1];
             B_arrays[box_no](ix, iy, iz, 2) = B[2];

@@ -7,6 +7,7 @@
 #ifndef COMPUTEBFROMA_HPP_
 #define COMPUTEBFROMA_HPP_
 
+#include <AMReX_ParmParse.H>
 #include "AFDAO5.hpp"
 #include <AMReX_BLassert.H>
 #include <AMReX_REAL.H>
@@ -59,6 +60,16 @@ inline constexpr int stencil_size =
     AFDAO5::afd_deriv_reach_lo + AFDAO5::afd_deriv_reach_hi + 1;
 inline constexpr int stencil_centre = AFDAO5::afd_deriv_reach_lo;
 
+//! Host-side: `grmhd.curl_centred` (default 1, as RAKI) selects the
+//! symmetric centre derivative in curl() below.
+inline bool centred_from_params()
+{
+    bool centred = true;
+    amrex::ParmParse pp("grmhd");
+    pp.query("curl_centred", centred);
+    return centred;
+}
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 curl(const amrex::Real Az_along_y[stencil_size],
     const amrex::Real Ay_along_z[stencil_size],
@@ -67,18 +78,29 @@ curl(const amrex::Real Az_along_y[stencil_size],
     const amrex::Real Ay_along_x[stencil_size],
     const amrex::Real Ax_along_y[stencil_size],
     amrex::Real dx, amrex::Real sqrt_det_gamma,
-    const BackgroundField &background, amrex::Real B_out[3])
+    const BackgroundField &background, amrex::Real B_out[3],
+    bool centred = false)
 {
 #ifdef AMREX_DEBUG
     AMREX_ASSERT(sqrt_det_gamma > amrex::Real(0.0));
 #endif
     constexpr int c = stencil_centre;
-    const amrex::Real dAz_dy = AFDAO5::afd_deriv_o5(&Az_along_y[c], dx);
-    const amrex::Real dAy_dz = AFDAO5::afd_deriv_o5(&Ay_along_z[c], dx);
-    const amrex::Real dAx_dz = AFDAO5::afd_deriv_o5(&Ax_along_z[c], dx);
-    const amrex::Real dAz_dx = AFDAO5::afd_deriv_o5(&Az_along_x[c], dx);
-    const amrex::Real dAy_dx = AFDAO5::afd_deriv_o5(&Ay_along_x[c], dx);
-    const amrex::Real dAx_dy = AFDAO5::afd_deriv_o5(&Ax_along_y[c], dx);
+    // centred: the symmetric AO(5,3) centre derivative (reads +-2), which is
+    // what RAKI's curl uses (raki_weno::derivative). afd_deriv_o5 reads
+    // q[-5..+4] from left-edge WENO faces only, i.e. it is upwind-biased in
+    // +x for every component, which is anti-dissipative for A transported
+    // towards -x.
+    auto D = [&](const amrex::Real *q)
+    {
+        return centred ? AFDAO5::weno_deriv_o5(q, dx)
+                       : AFDAO5::afd_deriv_o5(q, dx);
+    };
+    const amrex::Real dAz_dy = D(&Az_along_y[c]);
+    const amrex::Real dAy_dz = D(&Ay_along_z[c]);
+    const amrex::Real dAx_dz = D(&Ax_along_z[c]);
+    const amrex::Real dAz_dx = D(&Az_along_x[c]);
+    const amrex::Real dAy_dx = D(&Ay_along_x[c]);
+    const amrex::Real dAx_dy = D(&Ax_along_y[c]);
 
     // [ijk] d_j A_k / sqrt(gamma), then add the uniform background B^i.
     const amrex::Real inv_sqrt_gamma = amrex::Real(1.0) / sqrt_det_gamma;
