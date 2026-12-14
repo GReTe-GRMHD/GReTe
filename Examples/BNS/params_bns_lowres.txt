@@ -25,12 +25,9 @@ bns.id_file   = et_id/G2_I12vs12_D4R33T21_45km.resu
 bns.rho_atmo  = 1.0e-10
 
 # --- seed poloidal field: off (pure hydro) ---
-# With A_b = 1e5 the field leaks out of the stars into the rho_atmo = 1e-10
-# atmosphere (b^2/rho ~ 100 at the b_lim cap): from t ~ 6 an exponentially
-# growing region of inadmissible states on the finest level (S^2 >
-# (D+tau)^2, tau/D ~ 1e6) at the stars' leading edges, NaN at t ~ 12, with
-# or without grmhd.apply_cons_floors. A_b = 0: clean to t = 40 (0 con2prim
-# failures). The seed is applied by the converter, so it is baked into the
+# This file is the pure-hydro run. params_bns_lowres_mhd.txt is the same
+# run with a 1e15 G interior seed.
+# The seed is applied by the converter, so it is baked into the
 # initial-data checkpoint.
 seed_field.type           = bns_poloidal_interior
 seed_field.A_b            = 0.0
@@ -92,7 +89,10 @@ ccz4.kappa3      = 1.0
 ccz4.covariantZ4 = 1
 gauge.eta        = 0.75
 evolution.sigma  = 0.1
-xi_damping       = 1.5
+# Lorenz-gauge damping: explicit RK needs xi*alpha*dt_coarse below ~2.5;
+# dt_coarse = 2 here, so xi <= 0.75 (IllinoisGRMHD: xi = 1.5/dt_max).
+# xi = 1.5 made Psi grow on level 0 (MHD crash at t ~ 92).
+xi_damping       = 0.5
 
 # --- time stepping / output ---
 evolution.dt_multiplier = 0.25
