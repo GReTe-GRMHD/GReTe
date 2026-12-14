@@ -16,6 +16,7 @@
 #include "GRMHDPrimitiveOutput.hpp"
 #include "GRMHDRHS.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
+#include "BNSIdMeta.hpp"
 #include "LoreneBinNSReader.hpp"
 #include "LoreneUnits.hpp"
 #include "SimulationParameters.hpp"
@@ -163,6 +164,12 @@ void BNSLevel::variableSetUp()
 void BNSLevel::initData()
 {
     BL_PROFILE("BNSLevel::initData");
+#ifndef HAVE_LORENE
+    amrex::Abort("BNS: this build has no LORENE, so it cannot evaluate the "
+                 "initial data. Run Tools/LoreneToAMReX once to write an "
+                 "initial-data checkpoint, then start from it with "
+                 "amr.restart = <chk dir>.");
+#endif
     ensure_aux_multifabs();
     MultiFab &state_new = get_new_data(state_index);
     state_new.setVal(0.0);
@@ -323,10 +330,9 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
     for (int d = 0; d < AMREX_SPACEDIM; ++d)
         centre[d] = 0.5 * (Geom().ProbLo(d) + Geom().ProbHi(d));
 
-    // Separation and stellar radius from the LORENE file (a single-point
-    // read; StdoutSilencer keeps it quiet). Read once: tag_cells runs on
-    // every level at every regrid, and each read rebuilds the whole
-    // Bin_NS from the file.
+    // Separation and stellar radius: from the converted checkpoint's
+    // BNSIdMeta record, or from the LORENE file in a converter build
+    // (BNSIdMeta::get() resolves and caches it once).
     struct StarGeometry
     {
         amrex::Real half;   //!< half the separation, code length
@@ -334,19 +340,8 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
     };
     static const StarGeometry geometry = []
     {
-        const BNSInitialData::params_t params =
-            SimulationParameters::initial_params();
-        double x0[1] = {0.0};
-        double y0[1] = {0.0};
-        double z0[1] = {0.0};
-        const bns::LoreneBinNSData meta =
-            bns::read_lorene_bin_ns(1, x0, y0, z0, params.id_file.c_str());
-        const double cu = bns::LoreneUnits::coord_unit; // code length -> km
-        return StarGeometry{
-            0.5 * meta.dist_mass / cu,
-            std::max({meta.rad1_x_comp, meta.rad1_y, meta.rad1_z,
-                      meta.rad1_x_opp}) /
-                cu};
+        const bns::BNSIdMeta &meta = bns::BNSIdMeta::get();
+        return StarGeometry{meta.half_sep, meta.r_star};
     }();
     const amrex::Real half   = geometry.half;
     const amrex::Real r_star = geometry.r_star;
@@ -547,10 +542,19 @@ void BNSLevel::specific_post_timestep()
 void BNSLevel::specific_post_checkpoint(const std::string &a_dir,
                                         std::ostream & /*a_os*/)
 {
-    NSTracker &tracker = ns_tracker();
-    if (!tracker.enabled() || Level() != 0)
+    if (Level() != 0 || !amrex::ParallelDescriptor::IOProcessor())
         return;
-    if (amrex::ParallelDescriptor::IOProcessor())
+
+    // Every checkpoint carries the initial-data metadata, so any of them
+    // (in particular the t = 0 one from Tools/LoreneToAMReX) can start a
+    // run without LORENE.
+    {
+        std::ofstream ofs(bns::BNSIdMeta::file_in(a_dir));
+        bns::BNSIdMeta::get().write(ofs);
+    }
+
+    NSTracker &tracker = ns_tracker();
+    if (tracker.enabled())
     {
         std::ofstream ofs(a_dir + "/NSTracker");
         tracker.write(ofs);
@@ -559,6 +563,9 @@ void BNSLevel::specific_post_checkpoint(const std::string &a_dir,
 
 void BNSLevel::specific_post_restart()
 {
+    // Rebuild the auxiliary MultiFabs and recover the primitives first.
+    GRMHDAmrLevel::specific_post_restart();
+
     NSTracker &tracker = ns_tracker();
     if (!tracker.enabled() || Level() != 0)
         return;
@@ -567,7 +574,8 @@ void BNSLevel::specific_post_restart()
     if (!amrex::FileExists(file))
     {
         // Checkpoint written before tracking existed (or with it off):
-        // tag_cells() will reseed from the LORENE positions.
+        // tag_cells() will reseed from the initial-data positions
+        // (BNSIdMeta).
         amrex::Print() << "NSTracker: no " << file
                        << ", reseeding from the initial data\n";
         return;

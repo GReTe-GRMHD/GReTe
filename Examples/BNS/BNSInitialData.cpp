@@ -251,6 +251,7 @@ void BNSInitialData::fill_level(const params_t &pp,
     // TOVLevel::initData / OTVortexLevel::initData.
     // ---------------------------------------------------------------
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
+    const bool curl_c = ComputeBFromA::centred_from_params();
     for (MFIter mfi(state); mfi.isValid(); ++mfi)
     {
         const Box &bx               = mfi.growntilebox(2);
@@ -281,7 +282,8 @@ void BNSInitialData::fill_level(const params_t &pp,
                 const Real sqrt_det_gamma = Real(1.0) / (chi * std::sqrt(chi));
                 Real B_out[3];
                 ComputeBFromA::curl(Az_y, Ay_z, Ax_z, Az_x, Ay_x, Ax_y, dx,
-                                    sqrt_det_gamma, background, B_out);
+                                    sqrt_det_gamma, background, B_out,
+                                    curl_c);
                 pr(ix, iy, iz, p_Bvecx) = B_out[0];
                 pr(ix, iy, iz, p_Bvecy) = B_out[1];
                 pr(ix, iy, iz, p_Bvecz) = B_out[2];

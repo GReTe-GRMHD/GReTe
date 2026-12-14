@@ -1,0 +1,107 @@
+# BNS inspiral at finest dx = 0.2 (~300 m) with star-tracking AMR, LORENE-free evolution.
+# Same physics as params_bns_lowres.txt; only the grid hierarchy differs.
+#
+# Two steps (see README.md, "Initial data without LORENE"):
+#
+#   1. Convert once (LORENE-linked tool, run from Examples/BNS):
+#        ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
+#            params_bns_020.txt bns.id_checkpoint_only=1 \
+#            amr.check_file=bns_020_id_chk
+#      -> bns_020_id_chk00000/ (AMReX checkpoint + BNSIdMeta)
+#
+#   2. Evolve (this executable has no LORENE):
+#        ./BNS3d.gnu.MPI.ex params_bns_020.txt \
+#            amr.restart=bns_020_id_chk00000
+#
+# The checkpoint freezes the grid hierarchy: the domain / n_cell /
+# max_level / blocking_factor lines below must be the same in both steps.
+#
+# Initial data: et_id/G2_I12vs12_D4R33T21_45km.resu (equal mass,
+# M_b ~ 1.4448 Msun each, d ~ 45 km, Gamma = 2). Star centres at
+# x ~ +/- 15.22, R_star ~ 10.3 (code units, G = c = Msun = 1).
+# Orbital period ~ 717.
+
+# --- initial data ---
+bns.id_file   = et_id/G2_I12vs12_D4R33T21_45km.resu
+bns.rho_atmo  = 1.0e-10
+
+# --- seed poloidal field: off (pure hydro) ---
+# This file is the pure-hydro run. params_bns_lowres_mhd.txt is the same
+# run with a 1e15 G interior seed.
+# The seed is applied by the converter, so it is baked into the
+# initial-data checkpoint.
+seed_field.type           = bns_poloidal_interior
+seed_field.A_b            = 0.0
+seed_field.P_cut_frac     = 0.04
+seed_field.n_s            = 2.0
+seed_field.enable_varpi2  = 1
+seed_field.two_NS_along_x = 1
+seed_field.r_NS1          = 10.3
+seed_field.r_NS2          = 10.3
+
+# --- con2prim (gamma-law; Gamma must match the file's, 2 here) ---
+con2prim_gamma_ideal = 2.0
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# --- fluid scheme (MINMOD: robust at the surfaces, see params_bns_amr_track.txt) ---
+grmhd.use_soton_afd     = 1
+grmhd.afd_force_minmod  = 1
+evolution.num_ghosts    = 5
+# Matter-sector AMR interpolation (GRMHDStateInterp): cons | quartic | pc
+grmhd.matter_interp     = cons
+
+# --- domain: 7 levels, dx = 12.8 / 6.4 / 3.2 / 1.6 / 0.8 / 0.4 / 0.2 ---
+# finest dx = 0.2 (~300 m), ~52 cells per stellar radius.
+# Extent 819.2 = 64 coarse cells (a multiple of blocking_factor 16).
+amr.n_cell            = 64 64 64
+amr.max_level         = 6
+amr.blocking_factor   = 16
+amr.max_grid_size     = 32
+amr.n_proper          = 2
+amr.n_error_buf       = 2
+geometry.prob_extent  = 819.2 819.2 819.2
+geometry.is_periodic  = 0 0 0
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+
+# --- refinement: a sphere of this radius around each star becomes level i+1 ---
+# Finest sphere ~1.4 R_star, so each surface sits well inside level 6.
+bns.refine_radius = 160.0 80.0 40.0 26.0 18.0 14.0
+
+# Regrid from level 0 every 2 coarse steps (coarse dt = 3.2: a star moves
+# ~1.3 units in that time, inside the 3.7 margin); finer levels only regrid with it.
+amr.regrid_int = 2 1000000 1000000 1000000 1000000 1000000
+
+# --- star tracking (NSTracker): the spheres follow the density maxima ---
+nstracker.enabled      = 1
+nstracker.verbose      = 1
+nstracker.max_distance = -1
+nstracker.stop_time    = -1
+
+# --- CCZ4 / gauge (1+log, Gamma-driver) ---
+ccz4.formulation = 0
+ccz4.kappa1      = 0.1
+ccz4.kappa2      = 0.0
+ccz4.kappa3      = 1.0
+ccz4.covariantZ4 = 1
+gauge.eta        = 0.75
+evolution.sigma  = 0.1
+# Lorenz-gauge damping: explicit RK needs xi*alpha*dt_coarse below ~2.5;
+# dt_coarse = 2 here, so xi <= 0.75 (IllinoisGRMHD: xi = 1.5/dt_max).
+# xi = 1.5 made Psi grow on level 0 (MHD crash at t ~ 92).
+xi_damping       = 0.5
+
+# --- time stepping / output ---
+evolution.dt_multiplier = 0.25
+evolution.stop_time     = 2000.0
+evolution.max_steps     = 1000000
+amr.v                   = 1
+amr.plot_int            = 16
+amr.check_int           = 10
+amr.plot_file           = plt_bns_020
+amr.check_file          = chk_bns_020
