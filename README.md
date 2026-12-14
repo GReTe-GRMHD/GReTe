@@ -33,8 +33,10 @@ appreciated decades later.
 ## Based on
 
 GReTe is ported directly from **RAKI**, our own group's GRMHD code
-(unpublished). We also looked directly at, and got help from, three
-further codes:
+([Matur, Karakas, Hawke & Andersson 2026, arXiv:2610.39792](https://arxiv.org/abs/2610.39792)).
+SotonGRMHD, which some file names and comments refer to, is the earlier
+version of RAKI.
+We also looked directly at, and got help from, three further codes:
 
 - **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
   dens, scon, tau`).
