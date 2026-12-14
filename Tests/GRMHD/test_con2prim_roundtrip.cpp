@@ -1,15 +1,26 @@
-// Step 1 of the Alfven-wave debugging plan: does RePrimAnd recover the
-// Alfven-wave initial data exactly at t = 0?
+// Does the in-house con2prim engine (Con2PrimIdealGas.hpp, via the
+// GRHydroCon2Prim wrapper) recover the Alfven-wave initial data exactly
+// at t = 0? Originally written against the RePrimAnd-backed
+// GRHydroCon2Prim (see planning/grete_reprimand_replacement_plan.md);
+// kept unchanged as the primary compatibility gate for the native
+// replacement, passing here with no edits to this file's tolerances is
+// strong evidence the swap didn't regress the regime GReTe actually
+// runs.
 //
-// Drives GRHydroCon2Prim (the real wrapper, not a re-implementation) through
-// to_conserved -> recover on the exact primitive state
-// Examples/AlfvenWave/AlfvenWaveInitialData.hpp writes, with the exact
-// con2prim parameters from Examples/AlfvenWave/params.txt, on the flat
-// Minkowski metric that initial data also sets.
-//
-// If this passes, the initial data and RePrimAnd are both clean and the
-// con2prim failures seen in the live run come from a state that the
-// evolution corrupts later. If it fails, the cause is here.
+// Compiles with plain g++ against the minimal checked-in AMReX stand-ins
+// in Tests/GRMHD/stub_amrex/ (no built AMReX/GRTeclyn/RePrimAnd required),
+// possible now that GRHydroCon2Prim no longer links RePrimAnd.
+// GRHydroCon2Prim.hpp's own `#include "GRMHDExternal.hpp"` still resolves
+// to the *real* Source/GRMHD/GRMHDExternal.hpp (a same-directory quoted
+// include always wins over anything on the -I path), which in turn
+// includes GRTeclyn's CCZ4Geometry.hpp/Tensor.hpp; those two, not
+// GRMHDExternal.hpp itself, are what's stood in for, via
+// Tests/GRMHD/stub_amrex/Tensor.hpp and .../CCZ4Geometry.hpp (neither
+// has a same-directory real counterpart to compete with, so the -I
+// stand-ins are found correctly). This works for both translation units
+// this test's build compiles (this file and
+// Source/GRMHD/GRHydroCon2Prim.cpp; see run_con2prim_roundtrip_test.sh)
+// without needing any per-file preprocessor shim.
 //
 // Build and run:  Tests/GRMHD/run_con2prim_roundtrip_test.sh
 

@@ -52,9 +52,10 @@ Table III).
 ## Building and running
 
 Expects the same sibling checkouts as `Examples/AlfvenWave` (see that
-example's README): `../../../GRTeclyn`, `../../../amrex`, and a
-built+installed RePrimAnd (override with `GRTECLYN_HOME`/`AMREX_HOME`/
-`REPRIMAND_HOME` if laid out differently).
+example's README): `../../../GRTeclyn`, `../../../amrex` (override with
+`GRTECLYN_HOME`/`AMREX_HOME` if laid out differently). RePrimAnd is
+**not** required (con2prim is in-house, see
+`planning/grete_reprimand_replacement_plan.md`).
 
 ```bash
 cd Examples/Balsara

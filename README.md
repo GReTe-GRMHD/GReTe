@@ -38,14 +38,16 @@ further codes:
 
 - **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
   dens, scon, tau`).
-- **AsterX**: the RePrimAnd con2prim integration pattern.
+- **AsterX**: the con2prim integration pattern, and an independent native
+  port of the Kastaun, Kalinani & Ohme (2021) con2prim algorithm that our
+  in-house engine was cross-checked against.
 - **[WhiskyTHC](https://github.com/WhiskyTHCX)**: reconstruction and flux
   formulation.
 
 ## Status
 
 All matter-module code compiles and links against a real
-GRTeclyn+AMReX+RePrimAnd checkout, and every example under `Examples/`
+GRTeclyn+AMReX checkout, and every example under `Examples/`
 builds successfully. Of the two fluid-scheme paths described below, only
 the AFD path (`grmhd.use_soton_afd = 1`, the one every shipped `params.txt`
 selects) is actually exercised; the legacy path is not usable, see
@@ -59,14 +61,12 @@ for the design notes.
 
 ## Installation
 
-Needs sibling checkouts of GRTeclyn and AMReX, and a built+installed
-RePrimAnd, next to this repository (or anywhere, if you point the
+Needs sibling checkouts of GRTeclyn and AMReX next to this repository (or anywhere, if you point the
 variables below at them):
 
 ```
 ../GRTeclyn
 ../amrex
-../RePrimAnd/install
 ../GReTe          <- this repo
 ```
 
@@ -77,6 +77,9 @@ guesses do not always resolve correctly, so it's best not to rely on them:
 export GRTECLYN_HOME=/path/to/GRTeclyn
 export AMREX_HOME=/path/to/amrex
 ```
+
+RePrimAnd is **not** required: con2prim/prim2con are in-house (see
+[Design summary](#design-summary)).
 
 Then build any example the same way:
 
@@ -99,8 +102,9 @@ called directly by the example's `specific_eval_rhs` *alongside* (not
 through) `CCZ4RHSWithMatter`:
 
 1. **con2prim + `B = curl(Avec)`**: recovers `rho, press, eps, vel, Bvec`
-   from the conserved state (`dens, scon, tau`) via RePrimAnd's real C++
-   con2prim library (`GRHydroCon2Prim.hpp`/`.cpp`), into a primitives cache
+   from the conserved state (`dens, scon, tau`) via the in-house,
+   GPU-capable con2prim engine (`GRHydroCon2Prim.hpp`/`.cpp`,
+   `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`), into a primitives cache
    that is *not* part of the evolved MoL state.
 2. **the fluid sweep**: a dimension-by-dimension (three independent 1-D
    passes, not operator-split) AFD-WENO AO(5,3) reconstruction + HLLE
@@ -164,11 +168,14 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
   combined with the Soton **HLLE Riemann solver**.
 - **Boundary conditions** use GRTeclyn's own `BoundaryConditions`/state-
   descriptor machinery.
-- **Con2prim/prim2con** go through RePrimAnd's actual C++ library
-  directly, following the pattern documented in
-  [`planning/asterx_reprimand_con2prim.md`](planning/asterx_reprimand_con2prim.md),
-  made the primary path here (unlike AsterX, where the equivalent code
-  exists but isn't part of the default build).
+- **Con2prim/prim2con** are in-house (`GRHydroCon2Prim.hpp`/`.cpp`,
+  `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`), no RePrimAnd dependency.
+  They implement the same Kastaun, Kalinani & Ohme (2021) algorithm
+  RePrimAnd itself uses, and are `AMREX_GPU_HOST_DEVICE`-callable
+  (RePrimAnd's own API was host-only). See
+  [`planning/grete_reprimand_replacement_plan.md`](planning/grete_reprimand_replacement_plan.md)
+  for the rationale, precedent (AsterX independently ported the same
+  algorithm natively), and validation.
 - **The magnetic field** is recovered from `curl(Avec)`, differenced
   using the same AFD kernel rather than a plain central difference.
 
@@ -178,7 +185,7 @@ Worked walkthrough for `Examples/AlfvenWave`; the same steps apply to any
 other example under `Examples/`.
 
 ```bash
-# 1. Point the build at your GRTeclyn/AMReX/RePrimAnd checkouts.
+# 1. Point the build at your GRTeclyn/AMReX checkouts.
 export GRTECLYN_HOME=/path/to/GRTeclyn
 export AMREX_HOME=/path/to/amrex
 
