@@ -39,3 +39,4 @@ __pycache__/
 tmp_build_dir/
 out_ot/
 parameters_and_version.txt
+tmp_build_lorene_to_amrex/

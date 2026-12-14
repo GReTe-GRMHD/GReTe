@@ -1,0 +1,107 @@
+# Binary neutron star on LORENE Meudon Bin_NS initial data, dynamical
+# spacetime, a poloidal seed field, two AMR levels around the stars and
+# NSTracker moving the refined spheres with the density maximum.
+#
+# Run from Examples/BNS (bns.id_file is relative), with a LORENE-enabled
+# build (see README.md). The ET-bundled LORENE reads the gallery file;
+# some standalone LORENE builds segfault on it.
+#
+# Initial data: et_id/G2_I12vs12_D4R33T21_45km.resu (equal mass,
+# M_b ~ 1.4448 Msun each, d ~ 45 km). coord_unit ~ 1.4768 km per code
+# length: star centres at x ~ +/- 15.22, stellar radius ~ 10.3.
+# The orbital frequency is ~8.76e-3 per code time, so a star moves
+# ~0.13 code length per code time; at the finest dx below (0.25) the
+# tracker should step by a cell roughly every 2 code time units.
+#
+# The EOS (Gamma, K) is read from the .resu file and K is converted to
+# code units (~123.57); do not set bns.eos_k / bns.eos_gamma unless
+# they agree with the file.
+
+# --- initial data ---
+bns.id_file   = et_id/G2_I12vs12_D4R33T21_45km.resu
+bns.rho_atmo  = 1.0e-10
+
+# --- seed poloidal field (ET Seed_Magnetic_Fields port) ---
+seed_field.type           = bns_poloidal_interior
+seed_field.A_b            = 1.0e5
+seed_field.P_cut_frac     = 0.04
+seed_field.n_s            = 2.0
+seed_field.enable_varpi2  = 1
+seed_field.two_NS_along_x = 1
+seed_field.r_NS1          = 10.3
+seed_field.r_NS2          = 10.3
+
+# --- con2prim (gamma-law; Gamma must match the file's, 2 here) ---
+# Failures in cells below rho_strict are reset to the atmosphere.
+con2prim_gamma_ideal = 2.0
+con2prim_rho_atmo    = 1.0e-10
+con2prim_rho_strict  = 1.0e-5
+con2prim_z_lim       = 100.0
+con2prim_b_lim       = 100.0
+con2prim_acc         = 1.0e-8
+con2prim_max_iter    = 100
+
+# --- fluid scheme ---
+# AFD WENO-AO(5,3) blows up at the stellar surfaces for rho_atmo <= 1e-9
+# (tau/D ~ 1e6 just outside the poles). MINMOD runs clean down to
+# rho_atmo = 1e-13. Measured on a 64x64x32 base grid, no AMR,
+# rho_atmo = 1e-10:
+#   WENO-AO                                   NaN at t ~ 0.5-0.9
+#   WENO-AO + apply_cons_floors, dt_mult 0.1  NaN at t ~ 4.9
+#   MINMOD (this file)                        clean to t = 6
+# Optional safeguards ported from RAKI (Source/GRMHD/GRMHDPPLim.hpp):
+#   grmhd.apply_cons_floors = 1  project onto S^2 <= (D+tau)^2,
+#                                tau >= sqrt(g) B^2/2 before con2prim
+#   grmhd.use_density_pplim = 1  density positivity flux limiter; needs
+#                                grmhd.rk_order = 3 and
+#                                evolution.dt_multiplier <= 1/6. Never
+#                                engaged in the runs above: dens stays
+#                                positive, it is tau and S that blow up.
+grmhd.use_soton_afd     = 1
+grmhd.afd_force_minmod  = 1
+evolution.num_ghosts    = 5
+
+# --- domain ---
+# 7 levels, refinement ratio 2: dx = 16 / 8 / 4 / 2 / 1 / 0.5 / 0.25 on
+# levels 0..6, finest dx = 0.25 code length (~0.37 km), ~41 cells per
+# stellar radius. The domain is a 768^3 cube, x, y, z in [-384, 384]
+# about its centre (same outer extent as RAKI's dx025 BNS runs), but the
+# coarse levels are cheap: the finest level dominates the cost.
+amr.n_cell            = 48 48 48
+amr.max_level         = 6
+amr.blocking_factor   = 16
+amr.n_proper          = 2
+geometry.prob_extent  = 768.0 768.0 768.0
+geometry.is_periodic  = 0 0 0
+boundary.lo_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+boundary.hi_condition = FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC FIRST_ORDER_EXTRAPOLATION_BC
+
+# --- refinement: a sphere per star, radius per level ---
+# Entry i is the radius around each star that becomes level i+1 (the ET
+# Meudon BNS gallery / RAKI ladder, with the finest sphere at ~1.4
+# R_star so the surface sits well inside level 6).
+bns.refine_radius = 240.0 120.0 60.0 30.0 20.0 14.0
+
+# --- star tracking (Examples/BNS/NSTracker.hpp) ---
+nstracker.enabled      = 1
+nstracker.verbose      = 1
+nstracker.max_distance = -1
+nstracker.stop_time    = -1
+
+# --- CCZ4 / gauge ---
+ccz4.formulation = 0
+ccz4.kappa1      = 0.1
+ccz4.kappa2      = 0.0
+ccz4.kappa3      = 1.0
+ccz4.covariantZ4 = 1
+evolution.sigma  = 0.1
+xi_damping       = 1.5
+
+# --- time stepping / output ---
+# stop_time = 100 is ~1/7 of an orbit: each star moves ~13 code length,
+# ~52 finest cells, enough to see the grid follow the stars.
+evolution.stop_time = 100.0
+evolution.max_steps = 100000
+amr.v               = 1
+amr.plot_int        = 20
+amr.check_int       = 50

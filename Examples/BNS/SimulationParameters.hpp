@@ -14,8 +14,14 @@
 #include "GRParmParse.hpp"
 #include "MovingPunctureGauge.hpp"
 
+#include "BNSIdMeta.hpp"
 #include "BNSInitialData.hpp"
+#include "LoreneBinNSReader.hpp"
+#include "LoreneUnits.hpp"
 #include "SeedMagneticField.hpp"
+
+#include <cmath>
+#include <string>
 
 class SimulationParameters
 {
@@ -30,9 +36,14 @@ class SimulationParameters
 
         GRParmParse pp;
         BNSInitialData::params_t ip;
-        pp.get("bns.id_file", ip.id_file);
-        pp.queryAdd("bns.eos_gamma", ip.eos_gamma);
-        pp.queryAdd("bns.eos_k", ip.eos_k);
+        // Only the LORENE converter reads the file; an evolution started
+        // from a converted checkpoint (amr.restart) does not need it.
+        pp.query("bns.id_file", ip.id_file);
+        // bns.eos_gamma / bns.eos_k are optional and come from the
+        // LORENE file by default (see initial_params); plain query, not
+        // queryAdd, so that "not given" stays distinguishable.
+        pp.query("bns.eos_gamma", ip.eos_gamma);
+        pp.query("bns.eos_k", ip.eos_k);
         pp.queryAdd("bns.rho_atmo", ip.rho_atmo);
 
         // seed field
@@ -55,14 +66,49 @@ class SimulationParameters
         pp.queryAdd("xi_damping", xi_damping);
     }
 
+    //! Read once and cached: this is also called from every RHS
+    //! evaluation, and the EOS comes from the LORENE file.
     static BNSInitialData::params_t initial_params()
+    {
+        static const BNSInitialData::params_t p = read_initial_params();
+        return p;
+    }
+
+    //! The ideal-gas EOS the evolution uses must be the one LORENE built
+    //! the stars with: Gamma = gamma_poly1, and K = kappa_poly1 converted
+    //! from LORENE's units (rho_nuc c^2 / n_nuc^Gamma) to code units
+    //! (G = c = M_sun = 1). Using kappa_poly1 as-is (0.0332278 for the
+    //! gallery file) under-pressures the stars ~3700x; the code-unit
+    //! value is ~123.6. bns.eos_gamma / bns.eos_k may still be given, but
+    //! must agree with the file.
+    static BNSInitialData::params_t read_initial_params()
     {
         GRParmParse pp;
         BNSInitialData::params_t p;
-        pp.get("bns.id_file", p.id_file);
-        pp.get("bns.eos_gamma", p.eos_gamma);
-        pp.get("bns.eos_k", p.eos_k);
+        pp.query("bns.id_file", p.id_file);
         pp.get("bns.rho_atmo", p.rho_atmo);
+
+        // From the converted checkpoint (amr.restart) or, in a LORENE
+        // build, from the file itself; see BNSIdMeta.hpp.
+        const bns::BNSIdMeta &meta = bns::BNSIdMeta::get();
+        p.eos_gamma = meta.eos_gamma;
+        p.eos_k     = meta.eos_k;
+
+        const auto check_override = [&](const char *key, double from_file)
+        {
+            double given = 0.0;
+            if (pp.query(key, given) &&
+                std::abs(given - from_file) > 1e-6 * std::abs(from_file))
+            {
+                amrex::Abort(std::string(key) + " = " + std::to_string(given) +
+                             " disagrees with the LORENE file (" +
+                             std::to_string(from_file) +
+                             " in code units); drop it to use the file's "
+                             "value");
+            }
+        };
+        check_override("bns.eos_gamma", p.eos_gamma);
+        check_override("bns.eos_k", p.eos_k);
         return p;
     }
 

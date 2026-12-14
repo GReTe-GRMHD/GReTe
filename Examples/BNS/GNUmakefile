@@ -46,24 +46,11 @@ CEXE_headers += $(notdir $(foreach dir, $(src_dirs), $(wildcard $(dir)/*.impl.hp
 VPATH_LOCATIONS += $(src_dirs)
 INCLUDE_LOCATIONS += $(realpath .) $(src_dirs)
 
-# --- LORENE (Meudon Bin_NS initial data) -------------------------------
-LORENE_HOME ?= $(GRETE_ROOT)/LORENE
-# FFTW: LORENE links against libfftw3. It is usually on the default linker
-# path; if your libfftw3 lives elsewhere, set FFTW_HOME to its prefix
-# (expects $(FFTW_HOME)/lib). If FFTW_HOME is unset nothing extra is added.
-HAVE_LORENE := $(if $(wildcard $(LORENE_HOME)/Lib/liblorene.a),1,0)
-ifeq ($(HAVE_LORENE),1)
-  # Note: AMReX/GRTeclyn GNUMake honours CPPFLAGS / LDFLAGS in its compile
-  # and link recipes (Tools/GNUMake/Make.rules); it has no *_SPECIAL hooks.
-  CPPFLAGS           += -DHAVE_LORENE
-  CXXFLAGS           += -fopenmp
-  INCLUDE_LOCATIONS  += $(LORENE_HOME)/Export/C++/Include \
-                        $(LORENE_HOME)/C++/Include
-  LIBRARY_LOCATIONS  += $(LORENE_HOME)/Lib $(if $(FFTW_HOME),$(FFTW_HOME)/lib)
-  LIBRARIES          += -llorene_export -llorene -llorenef77 \
-                        -llapack -lblas -lfftw3 -lgsl -lgslcblas -lgfortran
-  LDFLAGS            += -fopenmp
-endif
+# --- LORENE ------------------------------------------------------------
+# This executable does not link LORENE: it evolves from an
+# initial-data checkpoint written once by Tools/LoreneToAMReX
+# (amr.restart = <chk dir>), so it builds wherever AMReX/GRTeclyn build
+# (GPU builds included). See README.md.
 # ---------------------------------------------------------------------
 
 include $(GRTECLYN_HOME)/Tools/GNUMake/Make.rules

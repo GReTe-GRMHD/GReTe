@@ -29,10 +29,19 @@ bool GRHydroCon2Prim::recover(const GRMHDConsState &cons,
                               const amrex::Real Bcons[3],
                               const GRMetricState &metric,
                               const GRMHDPrimState & /*prim_seed*/,
-                              GRMHDPrimState &prim_out) const
+                              GRMHDPrimState &prim_out,
+                              GRMHDConsState *cons_out,
+                              bool *atmo_reset) const
 {
-    return Con2PrimIdealGas::recover(engine_params(), cons, Bcons, metric,
-                                     prim_out);
+    GRMHDConsState cons_fixed{};
+    bool reset = false;
+    const bool ok = Con2PrimIdealGas::recover_with_fallback(
+        engine_params(), cons, Bcons, metric, prim_out, cons_fixed, reset);
+    if (cons_out != nullptr)
+        *cons_out = cons_fixed;
+    if (atmo_reset != nullptr)
+        *atmo_reset = reset;
+    return ok;
 }
 
 void GRHydroCon2Prim::to_conserved(const GRMHDPrimState &prim,

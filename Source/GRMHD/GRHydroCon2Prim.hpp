@@ -58,11 +58,19 @@ class GRHydroCon2Prim
     //! `prim_seed` is accepted for interface compatibility with the
     //! previous (Newton-seeded) RePrimAnd path but is unused by the
     //! bracketed root-find this class now wraps; see Con2PrimIdealGas.hpp.
+    //!
+    //! A genuine failure at a low-density point (dens / sqrt(gamma) <
+    //! rho_strict, finite input) is reset to the atmosphere instead and
+    //! counts as success, with `*atmo_reset` set; see
+    //! Con2PrimIdealGas::recover_with_fallback. `cons_out`, if given,
+    //! receives the conserved state matching `prim_out`.
     [[nodiscard]] bool recover(const GRMHDConsState &cons,
                                const amrex::Real Bcons[3],
                                const GRMetricState &metric,
                                const GRMHDPrimState &prim_seed,
-                               GRMHDPrimState &prim_out) const;
+                               GRMHDPrimState &prim_out,
+                               GRMHDConsState *cons_out = nullptr,
+                               bool *atmo_reset = nullptr) const;
 
     //! The inverse map, for initial data and for re-deriving (dens, scon,
     //! tau) after `recover` has adjusted the primitives (e.g. atmosphere

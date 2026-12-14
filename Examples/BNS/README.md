@@ -3,8 +3,11 @@
 ## Status
 
 - **Phase 1** (LORENE Bin_NS initial-data reader): implemented and tested.
-- **Phase 2** (Cowling BNS + poloidal seed field): implemented and runnable (see [Phase 2) Cowling BNS + seed field](#phase-2--cowling-bns--seed-field-implemented)
-  below. Runnable parameter file: `params_bns_cowling.txt`.
+- **Phase 2** (dynamical spacetime + poloidal seed field, AMR around both
+  stars, NSTracker star tracking): runnable; see
+  [Running](#running-amr--star-tracking) below. Runnable parameter file:
+  `params_bns_amr_track.txt`. (`params.txt` is the older target file and
+  does not run.)
 
 Staged design doc: `docs/specs/2026-08-31-bns-gallery-run-staged-design.md`
 and `docs/specs/2026-09-01-bns-seed-magnetic-field-port-design.md`.
@@ -39,20 +42,47 @@ Expected output:
 - Stub: `[ ok ] threw runtime_error`
 - Smoke: `SMOKE TEST PASSED`
 
-## LORENE build wiring (for Phase 2)
+## Initial data without LORENE (two-step workflow)
 
-When building with LORENE support in Phase 2, add to the GNUmakefile:
+The BNS executable built here does **not** link LORENE (nor FFTW, GSL,
+LAPACK or a Fortran runtime): it evolves from an AMReX checkpoint. The
+LORENE-linked part lives in `Tools/LoreneToAMReX`, which compiles the same
+BNS sources with `-DHAVE_LORENE`, evaluates the initial data on the full
+initial AMR hierarchy, writes it as checkpoint `<check_file>00000` and
+stops (`bns.id_checkpoint_only = 1`).
 
-```makefile
-LORENE_HOME ?= /path/to/LORENE
-
-CXXFLAGS_SPECIAL += -DHAVE_LORENE -fopenmp
-CXXFLAGS_SPECIAL += -I$(LORENE_HOME)/Export/C++/Include -I$(LORENE_HOME)/C++/Include
-LINK_FLAGS_SPECIAL += -fopenmp
-
-LIBRARIES += -L$(LORENE_HOME)/Lib -llorene_export -llorene -llorenef77 \
-             -llapack -lblas -lfftw3 -lgsl -lgslcblas -lgfortran -lm
 ```
+# build (once)
+make -C Examples/BNS                  # LORENE-free evolution code
+make -C Tools/LoreneToAMReX           # needs LORENE_HOME (+ FFTW_HOME, GSL_HOME)
+
+# 1. convert (from Examples/BNS, or wherever et_id/ is reachable)
+mpirun -np <N> ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
+    params_bns_lowres.txt bns.id_checkpoint_only=1 amr.check_file=bns_id_chk
+# 2. evolve
+mpirun -np <N> ./BNS3d.gnu.MPI.ex params_bns_lowres.txt amr.restart=bns_id_chk00000
+```
+
+- Every checkpoint (the converter's and the evolution's) carries
+  `<chk>/BNSIdMeta`: the EOS (Gamma, K in code units) and the star
+  geometry (half separation, stellar radius), which the evolution needs
+  after t = 0 (every RHS uses the EOS; `tag_cells` seeds the refinement
+  spheres / NSTracker from the positions). See `BNSIdMeta.hpp`.
+- The checkpoint freezes the grid hierarchy: `amr.n_cell`,
+  `geometry.prob_extent`, `amr.max_level`, `amr.blocking_factor`,
+  `amr.ref_ratio` must match between the two steps. The MPI rank count
+  may differ.
+- After the restart, `GRMHDAmrLevel::specific_post_restart` rebuilds the
+  auxiliary MultiFabs and recovers the primitives from the conserved
+  state.
+- Starting the LORENE-free build without `amr.restart` aborts with these
+  instructions.
+
+## LORENE build wiring (Tools/LoreneToAMReX)
+
+`Tools/LoreneToAMReX/GNUmakefile` holds the LORENE flags (it was the
+`HAVE_LORENE` block of this directory's GNUmakefile). It builds in
+`tmp_build_lorene_to_amrex/`, because its VPATH includes this directory.
 
 **Compatibility note:**  Meudon `Bin_NS` `.resu` files must be read with a LORENE revision matching the file's vintage. The Einstein-Toolkit-bundled LORENE (OpenMP build) reads the gallery file `G2_I12vs12_D4R33T21_45km.resu` correctly and is the smoke test's default. The modern standalone LORENE aborts inside `Map_et` radial inversion on that file; this is a known LORENE producer/consumer incompatibility, not a GReTe bug. The reader carries the `namespace Lorene {}` guard (from `Bin_NS.cc:21-23`) so it also compiles against older LORENE that does not declare the namespace.
 
@@ -70,7 +100,26 @@ The smoke test runs against the Meudon gallery file `G2_I12vs12_D4R33T21_45km.re
 | angu_mom | 7.390689 G M_sun^2/c |
 | stellar radii | ~13.5-15.2 km |
 | gamma_poly1 | 2 |
-| kappa_poly1 | 0.0332278 |
+| kappa_poly1 | 0.0332278 (LORENE units; 123.5687 in code units) |
+
+## Running (AMR + star tracking)
+
+Convert and evolve as above (`params_bns_lowres.txt`: finest dx = 0.5,
+5 levels; `params_bns_amr_track.txt`: finest dx = 0.25, 7 levels).
+
+- The EOS comes from the `.resu` file (via `BNSIdMeta`): `gamma_poly1` /
+  `kappa_poly1`, K converted to code units with
+  `LoreneUnits::kappa_si_to_code`. Setting `bns.eos_k` to LORENE's raw
+  `kappa_poly1` (as older parameter files did) aborts with a message.
+- `grmhd.afd_force_minmod = 1`: with WENO(5,3) the stellar surfaces blow
+  up within the first step for `rho_atmo <= 1e-9`; MINMOD runs down to
+  `1e-13`. With WENO, `rho_atmo = 1e-8` runs.
+- Con2prim failures below `con2prim_rho_strict` are reset to the
+  atmosphere (one summary line per call); failures above it still stop
+  the run.
+- With `nstracker.verbose = 1` every coarse step prints
+  `NSTracker: t = ..., stars at (...) and (...)`; positions are relative
+  to the domain centre.
 
 ## Unit conventions
 

@@ -44,15 +44,27 @@ class GRMHDAmrLevel : public GRAmrLevel
     //! A derived class overriding this must call it first.
     void specific_post_restart() override;
 
-    //! GRAmrLevel::post_timestep with one change: the covered coarse cells
-    //! of the MATTER sector are restored from the fine level by a plain
-    //! volume average (amrex::average_down: conservative, no new extrema)
-    //! instead of GRTeclyn's unlimited 4th-order fine->coarse
-    //! interpolation, which over/undershoots at sharp matter surfaces
-    //! (e.g. negative tau in covered cells at a stellar surface). CCZ4
-    //! keeps the 4th-order operator.
+    //! Runs after each level step: recovers the primitives from the new
+    //! state and writes the atmosphere into the conserved variables where
+    //! con2prim reset a low-density point (see GRHydroCon2Prim::recover).
+    //! A derived class overriding this should call it too.
+    void specific_advance() override;
+
+    //! GRAmrLevel::post_timestep with one change: covered coarse cells of
+    //! the matter variables are restored from the fine level by a volume
+    //! average, which is conservative and creates no new extrema. CCZ4 keeps
+    //! GRTeclyn's 4th-order operator.
     //! grmhd.matter_restrict = average (default) | fourth (= GRTeclyn).
     void post_timestep(int iteration) override;
+
+    //! GRAmrLevel::advance with a selectable Runge-Kutta order,
+    //! `grmhd.rk_order` = 4 (default, classical RK4, GRAmrLevel's own
+    //! choice, used unchanged) or 3 (AMReX's SSPRK3). Also hands the level's
+    //! dt to the RHS for the density positivity limiter, which requires
+    //! rk_order = 3: its bound holds per forward-Euler step, and only an
+    //! SSP integrator is a convex combination of those.
+    amrex::Real advance(amrex::Real time, amrex::Real dt, int iteration,
+                        int ncycle) override;
 
   protected:
     std::unique_ptr<amrex::MultiFab> m_prim_mf;

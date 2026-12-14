@@ -13,11 +13,11 @@
 #include "StateTypes.hpp"
 #include "StateVariables.hpp"
 #include <AMReX_Interpolater.H>
+#include <AMReX_MultiFabUtil.H>
+#include <AMReX_ParmParse.H>
 #include <AMReX_StateDescriptor.H>
 
 #include <string>
-#include <AMReX_MultiFabUtil.H>
-#include <AMReX_ParmParse.H>
 
 using namespace amrex;
 
@@ -221,4 +221,92 @@ void GRMHDAmrLevel::post_timestep(int /*iteration*/)
     }
 
     specific_post_timestep();
+}
+
+void GRMHDAmrLevel::specific_advance()
+{
+    ensure_aux_multifabs();
+
+    MultiFab &state_new = get_new_data(state_index);
+    // con2prim also runs over the ghost region, so it needs filled ghosts
+    // (see specific_post_regrid).
+    MultiFab state_filled(state_new.boxArray(), state_new.DistributionMap(),
+                          state_new.nComp(), state_new.nGrow());
+    FillPatch(*this, state_filled, state_filled.nGrow(),
+              get_state_data(state_index).curTime(), state_index, 0,
+              state_new.nComp());
+    extract_adm_metric(state_filled);
+
+    const Real dx = Geom().CellSize(0);
+    GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
+                            *m_con2prim, dx, /*use_soton_afd=*/false,
+                            &state_new);
+}
+
+namespace
+{
+//! `grmhd.rk_order`, validated once.
+int grmhd_rk_order()
+{
+    static const int order = []
+    {
+        int rk_order     = 4;
+        bool use_pplim   = false;
+        amrex::ParmParse pp("grmhd");
+        pp.query("rk_order", rk_order);
+        pp.query("use_density_pplim", use_pplim);
+        if (rk_order != 3 && rk_order != 4)
+            amrex::Abort("grmhd.rk_order must be 3 (SSPRK3) or 4 (RK4)");
+        if (use_pplim && rk_order != 3)
+            amrex::Abort("grmhd.use_density_pplim requires grmhd.rk_order = "
+                         "3: the limiter's bound holds per forward-Euler "
+                         "step, which only an SSP integrator preserves");
+        return rk_order;
+    }();
+    return order;
+}
+} // namespace
+
+Real GRMHDAmrLevel::advance(Real time, Real dt, int iteration, int ncycle)
+{
+    GRMHD_SetPPLimTimestep(dt);
+
+    const int rk_order = grmhd_rk_order();
+    if (rk_order == 4)
+        return GRAmrLevel::advance(time, dt, iteration, ncycle);
+
+    // GRAmrLevel::advance (GRTeclyn), with the RK order as the only change.
+    BL_PROFILE("GRMHDAmrLevel::advance()");
+    if (get_gr_amr_ptr()->Verbose() > 0)
+    {
+        Real seconds_per_hour = 3600.;
+        Real evolution_speed =
+            (time - get_gr_amr_ptr()->get_restart_time()) * seconds_per_hour /
+            get_gr_amr_ptr()->get_walltime_since_start();
+        Print() << "[Level " << Level() << " step "
+                << parent->levelSteps(Level()) + 1
+                << "] average evolution speed = " << evolution_speed
+                << " code units/h\n";
+    }
+
+    for (int k = 0; k < NUM_STATE_TYPE; k++)
+    {
+        state[k].allocOldData();
+        state[k].swapTimeLevels(dt);
+    }
+
+    AmrLevel::RK(
+        rk_order, state_index, time, dt, iteration, ncycle,
+        [&](int /*stage*/, MultiFab &rhs, const MultiFab &soln, Real t,
+            Real /*dtsub*/)
+        {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+            specific_eval_rhs(const_cast<MultiFab &>(soln), rhs, t);
+            m_boundaries.apply_sommerfeld_boundaries(rhs, soln);
+        },
+        [&](int /*stage*/, MultiFab &soln) { specific_update_ode(soln); });
+
+    specific_advance();
+
+    return dt;
 }

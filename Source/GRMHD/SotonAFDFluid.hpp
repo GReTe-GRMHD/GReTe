@@ -8,6 +8,7 @@
 #define SOTONAFDFLUID_HPP_
 
 #include "AFDAO5.hpp"
+#include "GRMHDPPLim.hpp"
 #include "GRMHDExternal.hpp" // GRMHDPrimState/ConsState/GRMetricState + GRMHD_HLLE
 #include "SotonAFDFaceGeometry.hpp"
 #include "SotonAFDJacobian.hpp"
@@ -33,26 +34,8 @@
 //!      G[c-1..c+2], `corr_neg` from G[c-2..c+1].
 //!   7. corr = -dx^2/24 * d1(G) + 7 dx^4/5760 * d3(G)
 //!      (`AFDAO5::correction_c0`, `correction_c1`).
-//!   8. ADD `corr` to the Riemann flux before taking -(F_hi - F_lo)/dx.  That
-//!      ordering is what keeps eq. (14) in conservation form: whatever the
-//!      correction is, the same face value is added on the high side of cell c
-//!      and subtracted on the low side of cell c+1, so the update telescopes.
-//!
-//! DELIBERATE DEVIATION FROM PAPER Sec. V STEP 3, BY NAME.  Sec. V step 3
-//! interpolates the conserved state to the faces and recovers primitives there
-//! with a con2prim.  This implementation instead interpolates the primitives
-//! to the faces (plan sec. 4 option (i), and the ruling recorded for this
-//! task).  Reason: when this was written GReTe's con2prim was RePrimAnd and
-//! host-only, while this sweep is a device kernel.  The in-house
-//! Con2PrimIdealGas::recover is now AMREX_GPU_HOST_DEVICE, so option (ii),
-//! interpolate U and invert on the face, is no longer blocked; it remains a
-//! self-contained later upgrade and is the fully faithful choice.
-//! The eq. (14) CORRECTION is unaffected by this: it depends only on `A` and
-//! `d_i U` at cell CENTRES, and
-//!
-//!   `d_i U_H` here comes from the conserved stencil, through the `dq0`
-//!   byproduct of the same `weno_recon_o5` interpolant, exactly paper
-//!   Sec. V step 3, not a separate finite difference.
+//!   8. Add `corr` to the Riemann flux, then take -(F_hi - F_lo)/dx. The
+//!      correction is part of the face flux, so the update stays conservative.
 //!
 //! Difference from Balsara (2024), Sec. V step 3: the paper interpolates the
 //! conserved state to the faces and inverts it there; this sweep interpolates
@@ -138,15 +121,19 @@ curl_of_dA(const Real dA[3][3][SotonAFDJacobian::curl_stencil_n],
 //!                       [-4, 4].
 //!   `metric_at(off)` -> GRMetricState, cell-centred, off in [-4, 4]
 //!
-//! `dx[3]` is the full cell spacing vector; only `dx[direction]` is used
-//! (`d_i B` now differentiates along the swept direction only, like `d_i U_H`).
-//! `counters` may be null; when non-null it receives the correction-drop
-//! counts.
-//! `force_minmod`: when true, every reconstruction site uses
-//! `AFDAO5::minmod_recon_o2` (2nd-order TVD) instead of `weno_recon_o5`, and
-//! the eq. (14) flux correction (Steps 6-8) is skipped entirely (treated as
-//! zero). `force_minmod == false` reproduces the original AO(5,3) behaviour
-//! exactly, bit-for-bit.
+//! `dx[3]` is the cell spacing; only `dx[direction]` is used.
+//! `counters` (may be null) receives the correction-drop counts (LU
+//! rejected, non-finite G).
+//! `force_minmod`: use `AFDAO5::minmod_recon_o2` (2nd-order TVD) everywhere
+//! instead of `weno_recon_o5`, and skip the eq. (14) correction.
+//! `pplim`: when enabled, each face's complete flux (Riemann + correction)
+//! is blended towards a local Lax-Friedrichs flux just enough to keep both
+//! neighbours' forward-Euler dens update >= `pplim.floor` (GRMHDPPLim.hpp,
+//! after RAKI). The LF flux uses the evolved conserved state and the
+//! physical flux at the two cell centres, with the light-cone speed
+//! |beta^i| + alpha sqrt(gamma^ii) as the wave-speed bound. Disabled (the
+//! default) leaves the result bit-for-bit unchanged. `pp_counters` may be
+//! null.
 
 //! Dispatch: MINMOD when `force`, else the AO(5,3) reconstruction. Same
 //! (q, dx, qL, qR, dq0) contract for both.
@@ -160,6 +147,185 @@ recon_dispatch(bool force, const Real *q, Real dx, Real *qL, Real *qR,
         AFDAO5::weno_recon_o5(q, dx, qL, qR, dq0);
 }
 
+//! gamma^{dir k}, k = 0..2, and sqrt(det gamma) of a metric (cofactors).
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+inverse_row(const GRMetricState &g, int dir, Real row[3], Real &sqrtg)
+{
+    const Real cxx = g.gyy * g.gzz - g.gyz * g.gyz;
+    const Real cxy = g.gxz * g.gyz - g.gxy * g.gzz;
+    const Real cxz = g.gxy * g.gyz - g.gxz * g.gyy;
+    const Real cyy = g.gxx * g.gzz - g.gxz * g.gxz;
+    const Real cyz = g.gxy * g.gxz - g.gxx * g.gyz;
+    const Real czz = g.gxx * g.gyy - g.gxy * g.gxy;
+    const Real det = g.gxx * cxx + g.gxy * cxy + g.gxz * cxz;
+    const Real inv = 1.0 / det;
+    sqrtg          = std::sqrt(det);
+    if (dir == 0) { row[0] = cxx * inv; row[1] = cxy * inv; row[2] = cxz * inv; }
+    else if (dir == 1) { row[0] = cxy * inv; row[1] = cyy * inv; row[2] = cyz * inv; }
+    else { row[0] = cxz * inv; row[1] = cyz * inv; row[2] = czz * inv; }
+}
+
+//! Generalized-Lorenz gauge flux {F_A_dir, F_Psi} along dir, Psi densitized
+//! (RAKI raki_gauge::reconstruct_afd_gauge_flux).
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+gauge_flux(const GRMetricState &g, int dir, const Real A[3], Real Psi,
+           Real F[2])
+{
+    Real row[3], sqrtg;
+    inverse_row(g, dir, row, sqrtg);
+    const Real beta[3] = {g.betax, g.betay, g.betaz};
+    const Real bdotA   = beta[0] * A[0] + beta[1] * A[1] + beta[2] * A[2];
+    const Real Aup     = row[0] * A[0] + row[1] * A[1] + row[2] * A[2];
+    F[0] = g.alpha * Psi / sqrtg - bdotA;
+    F[1] = g.alpha * sqrtg * Aup - beta[dir] * Psi;
+}
+
+//! RAKI's vector-potential discretization (Raki_Evol.cc, A_dissipation =
+//! B_jump), accumulated into rhs_pot = {dA_x, dA_y, dA_z, dPsi}:
+//!  * gauge sector: AO(5,3) face states of (A, Psi), gauge-characteristic
+//!    HLLE flux (raki_gauge::gauge_hlle_flux, lorenz_cg = 1) plus the AFD
+//!    eq. (14) correction from the gauge rows of the total-flux derivative;
+//!  * upwind part of the transverse non-conservative product from the jump
+//!    of Btilde = sqrt(gamma) B at the node
+//!    (raki_induction::ncp_node_dissipation, the HLL electric-field jump
+//!    term of Del Zanna et al. 2003).
+//! The central (V x Btilde) source and the Psi damping are added by the
+//! caller.
+template <class PrimAccessor, class PotAccessor, class BCachedAccessor,
+          class MetricAccessor>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+add_potential_divergence(int direction, Real h, PrimAccessor prim_at,
+                         PotAccessor pot_at, BCachedAccessor bcached_at,
+                         MetricAccessor metric_at,
+                         const GRMetricState &g_face_lo,
+                         const GRMetricState &g_face_hi,
+                         const GRMHDPrimState &primL_lo,
+                         const GRMHDPrimState &primR_lo,
+                         const GRMHDPrimState &primL_hi,
+                         const GRMHDPrimState &primR_hi, const Real Gpot[2][5],
+                         Real adiabatic_gamma, bool force_minmod,
+                         Real rhs_pot[4])
+{
+    // Face states of (A_x, A_y, A_z, Psi), same AO(5,3) as the fluid.
+    Real qL[3][4], qR[3][4];
+    for (int grp = 0; grp < 3; ++grp)
+    {
+        Real st[4][5];
+        for (int t = -2; t <= 2; ++t)
+        {
+            const auto u = pot_at(grp - 1 + t, direction, 0);
+            st[0][t + 2] = u.A[0];
+            st[1][t + 2] = u.A[1];
+            st[2][t + 2] = u.A[2];
+            st[3][t + 2] = u.Psi;
+        }
+        for (int comp = 0; comp < 4; ++comp)
+        {
+            Real d0 = 0.0;
+            if (force_minmod)
+                AFDAO5::minmod_recon_o2(&st[comp][2], h, &qL[grp][comp],
+                                        &qR[grp][comp], &d0);
+            else
+                AFDAO5::weno_recon_o5(&st[comp][2], h, &qL[grp][comp],
+                                      &qR[grp][comp], &d0);
+        }
+    }
+
+    auto hlle = [&](const GRMetricState &g, const Real *UL, const Real *UR,
+                    Real F[2])
+    {
+        Real FL[2], FR[2];
+        gauge_flux(g, direction, UL, UL[3], FL);
+        gauge_flux(g, direction, UR, UR[3], FR);
+        Real row[3], sqrtg;
+        inverse_row(g, direction, row, sqrtg);
+        const Real beta[3] = {g.betax, g.betay, g.betaz};
+        const Real c  = g.alpha * std::sqrt(std::fmax(0.0, row[direction]));
+        const Real am = std::fmin(0.0, -beta[direction] - c);
+        const Real ap = std::fmax(0.0, -beta[direction] + c);
+        const Real den = ap - am;
+        F[0] = (ap * FL[0] - am * FR[0] + ap * am * (UR[direction] - UL[direction])) / den;
+        F[1] = (ap * FL[1] - am * FR[1] + ap * am * (UR[3] - UL[3])) / den;
+    };
+    Real Flo[2], Fhi[2];
+    hlle(g_face_lo, qR[0], qL[1], Flo); // face c-1/2
+    hlle(g_face_hi, qR[1], qL[2], Fhi); // face c+1/2
+
+    if (!force_minmod)
+    {
+        const Real h2 = h * h, h4 = h2 * h2;
+        for (int r = 0; r < 2; ++r)
+        {
+            Real dp[2], dn[2];
+            AFDAO5::weno_bz_o5(&Gpot[r][2], h, dp);
+            AFDAO5::weno_bz_o5(&Gpot[r][1], h, dn);
+            Fhi[r] += AFDAO5::correction_c0 * h2 * dp[0] +
+                      AFDAO5::correction_c1 * h4 * dp[1];
+            Flo[r] += AFDAO5::correction_c0 * h2 * dn[0] +
+                      AFDAO5::correction_c1 * h4 * dn[1];
+        }
+    }
+    rhs_pot[direction] += -(Fhi[0] - Flo[0]) / h;
+    rhs_pot[3] += -(Fhi[1] - Flo[1]) / h;
+
+    // --- B_jump node dissipation on the transverse A components. ---
+    auto bounds = [&](const GRMHDPrimState &L, const GRMHDPrimState &R,
+                      const GRMetricState &g, Real &cmin, Real &cmax)
+    {
+        const auto sL = SotonHLLE::state_and_flux(L, g, direction, adiabatic_gamma);
+        const auto sR = SotonHLLE::state_and_flux(R, g, direction, adiabatic_gamma);
+        cmin = std::fmin(0.0, std::fmin(sL.lambda_minus, sR.lambda_minus));
+        cmax = std::fmax(0.0, std::fmax(sL.lambda_plus, sR.lambda_plus));
+    };
+    Real cmin_lo, cmax_lo, cmin_hi, cmax_hi;
+    bounds(primL_lo, primR_lo, g_face_lo, cmin_lo, cmax_lo);
+    bounds(primL_hi, primR_hi, g_face_hi, cmin_hi, cmax_hi);
+    const Real cmin = std::fmin(cmin_lo, cmin_hi);
+    const Real cmax = std::fmax(cmax_lo, cmax_hi);
+    const Real den  = cmax - cmin;
+    if (!(den > 0.0))
+        return;
+    const GRMetricState g0 = metric_at(0);
+    const GRMHDPrimState p0 = prim_at(0);
+    const Real v0[3]   = {p0.velx, p0.vely, p0.velz};
+    const Real b0[3]   = {g0.betax, g0.betay, g0.betaz};
+    const Real V_dir   = g0.alpha * v0[direction] - b0[direction];
+    const Real coeff   = (0.5 * (cmax + cmin) * V_dir - cmax * cmin) / den;
+
+    // Btilde^k at cells c-3..c+3, then half-node averages h_j, j = 0..5.
+    Real Bt[3][7];
+    for (int t = -3; t <= 3; ++t)
+    {
+        Real row[3], sqrtg;
+        inverse_row(metric_at(t), direction, row, sqrtg);
+        const auto b = bcached_at(t);
+        for (int k = 0; k < 3; ++k)
+            Bt[k][t + 3] = sqrtg * b.B[k];
+    }
+    for (int b = 0; b < 3; ++b)
+    {
+        if (b == direction)
+            continue;
+        const int k     = 3 - direction - b;
+        const Real eps  = ((k + 1) % 3 == direction) ? 1.0 : -1.0;
+        Real hv[6];
+        for (int j = 0; j < 6; ++j)
+            hv[j] = 0.5 * (Bt[k][j] + Bt[k][j + 1]);
+        Real Bm, Bp, junk, d0;
+        if (force_minmod)
+        {
+            AFDAO5::minmod_recon_o2(&hv[2], 1.0, &junk, &Bm, &d0);
+            AFDAO5::minmod_recon_o2(&hv[3], 1.0, &Bp, &junk, &d0);
+        }
+        else
+        {
+            AFDAO5::weno_recon_o5(&hv[2], 1.0, &junk, &Bm, &d0);
+            AFDAO5::weno_recon_o5(&hv[3], 1.0, &Bp, &junk, &d0);
+        }
+        rhs_pot[b] += coeff * eps * (Bp - Bm);
+    }
+}
+
 template <class PrimAccessor, class ConsAccessor, class PotAccessor,
           class BCachedAccessor, class MetricAccessor>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
@@ -167,7 +333,10 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
                     ConsAccessor cons_at, PotAccessor pot_at,
                     BCachedAccessor bcached_at, MetricAccessor metric_at,
                     Real adiabatic_gamma, bool force_minmod, Real rhs_out[5],
-                    SotonAFDDropCounters *counters)
+                    SotonAFDDropCounters *counters,
+                    const GRMHDPPLim::Options &pplim = GRMHDPPLim::Options{},
+                    GRMHDPPLim::Counters *pp_counters = nullptr,
+                    Real *rhs_pot = nullptr)
 {
     AMREX_ASSERT(direction >= 0 && direction < 3); // admissibility
     AMREX_ASSERT(dx[0] > 0.0 && dx[1] > 0.0 && dx[2] > 0.0);
@@ -252,6 +421,7 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
     // Step 5: the G mesh at the five zone centres c-2..c+2.
     // =====================================================================
     Real Gmesh[5][5]; // [conserved row][slot index = s + 2]
+    Real Gpot[2][5];  // gauge rows A_dir and Psi (RAKI corr[6+dir], corr[9])
     for (int s = -2; s <= 2; ++s)
     {
         SotonAFDDerivatives d{};
@@ -344,6 +514,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             adiabatic_gamma, d, G, counters);
         for (int row = 0; row < 5; ++row)
             Gmesh[row][s + 2] = G[row];
+        Gpot[0][s + 2] = G[5 + direction];
+        Gpot[1][s + 2] = G[8];
     }
 
     // =====================================================================
@@ -354,6 +526,8 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
     const Real h4 = h2 * h2;
     Real *const F_lo = reinterpret_cast<Real *>(&Fstar_lo);
     Real *const F_hi = reinterpret_cast<Real *>(&Fstar_hi);
+    Real Fnum_lo[5];
+    Real Fnum_hi[5];
     for (int row = 0; row < 5; ++row)
     {
         Real corr_pos = 0.0;
@@ -374,10 +548,75 @@ add_flux_divergence(int direction, const Real dx[3], PrimAccessor prim_at,
             corr_neg = AFDAO5::correction_c0 * h2 * ddf_neg[0] +
                        AFDAO5::correction_c1 * h4 * ddf_neg[1];
         }
-        const Real Fnum_hi = F_hi[row] + corr_pos;
-        const Real Fnum_lo = F_lo[row] + corr_neg;
-        rhs_out[row] += -(Fnum_hi - Fnum_lo) / h;
+        Fnum_hi[row] = F_hi[row] + corr_pos;
+        Fnum_lo[row] = F_lo[row] + corr_neg;
     }
+
+    // =====================================================================
+    // Optional density positivity limiter on the complete flux, after the
+    // correction (GRMHDPPLim.hpp). Face c-1/2 is (c-1, c), face c+1/2 is
+    // (c, c+1); both owners of a face see identical inputs.
+    // =====================================================================
+    if (pplim.enabled)
+    {
+        const Real q = 2 * pplim.dimensions * pplim.dt / h;
+        auto limit_face = [&](int left, Real high[5], bool count_limited)
+        {
+            Real U[2][5];
+            Real H[2][5];
+            Real speed = 0.0;
+            for (int k = 0; k < 2; ++k)
+            {
+                const GRMetricState g = metric_at(left + k);
+                const auto sf = SotonHLLE::state_and_flux(
+                    prim_at(left + k), g, direction, adiabatic_gamma);
+                const GRMHDConsState u = cons_at(left + k);
+                const Real *const u_arr = reinterpret_cast<const Real *>(&u);
+                for (int n = 0; n < 5; ++n)
+                {
+                    U[k][n] = u_arr[n];
+                    H[k][n] = sf.F[n];
+                }
+                Real guu[3];
+                SotonHLLE::inverse_diagonal(
+                    g, SotonHLLE::floored_determinant(g), guu);
+                const Real beta[3] = {g.betax, g.betay, g.betaz};
+                const Real a = std::fabs(beta[direction]) +
+                               g.alpha * std::sqrt(guu[direction]);
+                speed = std::fmax(speed, a);
+            }
+            if (!(q * speed <= 1.0))
+            {
+                if (pp_counters != nullptr)
+                    SotonAFDTotalFlux::soton_afd_bump(
+                        &pp_counters->cfl_failures);
+                return;
+            }
+            Real low[5];
+            for (int n = 0; n < 5; ++n)
+                low[n] = 0.5 * (H[0][n] + H[1][n] + speed * (U[0][n] - U[1][n]));
+            const GRMHDPPLim::Result r =
+                GRMHDPPLim::limit(U[0][0], U[1][0], low, high, q, pplim.floor);
+            if (pp_counters == nullptr)
+                return;
+            if (!r.ok)
+                SotonAFDTotalFlux::soton_afd_bump(&pp_counters->other_failures);
+            else if (count_limited && r.theta < 1.0)
+                SotonAFDTotalFlux::soton_afd_bump(&pp_counters->limited_faces);
+        };
+        // Count each limited face once, from its low-side owner.
+        limit_face(-1, Fnum_lo, false);
+        limit_face(0, Fnum_hi, true);
+    }
+
+    for (int row = 0; row < 5; ++row)
+        rhs_out[row] += -(Fnum_hi[row] - Fnum_lo[row]) / h;
+
+    if (rhs_pot != nullptr)
+        add_potential_divergence(direction, h, prim_at, pot_at, bcached_at,
+                                 metric_at, g_face_lo, g_face_hi, primL_lo,
+                                 primR_lo, primL_hi, primR_hi, Gpot,
+                                 adiabatic_gamma, force_minmod, rhs_pot);
 }
 
 } // namespace SotonAFDFluid

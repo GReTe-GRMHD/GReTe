@@ -14,15 +14,19 @@
 #include "Coordinates.hpp"
 #include "GRMHDExternal.hpp"
 #include "GRMHDPrimitiveOutput.hpp"
+#include "GRMHDRHS.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
+#include "BNSIdMeta.hpp"
 #include "LoreneBinNSReader.hpp"
 #include "LoreneUnits.hpp"
 #include "SimulationParameters.hpp"
 #include "StateTypes.hpp"
 #include "StateVariables.hpp"
 #include "TensorAlgebra.hpp"
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_TagBox.H>
+#include <AMReX_Utility.H>
 
 #include <array>
 #include <cmath>
@@ -157,80 +161,15 @@ void BNSLevel::variableSetUp()
     GRMHDPrimitiveOutput::set_up(state_index);
 }
 
-void BNSLevel::ensure_aux_multifabs()
-{
-    MultiFab &state_new = get_new_data(state_index);
-    const BoxArray &ba  = state_new.boxArray();
-    const DistributionMapping &dm = state_new.DistributionMap();
-    const int nghost = state_new.nGrow();
-
-    if (!m_prim_mf || m_prim_mf->boxArray() != ba)
-    {
-        m_prim_mf = std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_PRIM_VARS,
-                                               nghost);
-        m_metric_mf =
-            std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_METRIC_COMPS, nghost);
-        m_curv_mf =
-            std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_CURV_COMPS, nghost);
-    }
-    if (!m_con2prim)
-    {
-        m_con2prim =
-            std::make_unique<GRHydroCon2Prim>(SimulationParameters::con2prim_params());
-    }
-}
-
-void BNSLevel::extract_adm_metric(const amrex::MultiFab &state_mf)
-{
-    for (MFIter mfi(state_mf); mfi.isValid(); ++mfi)
-    {
-        const Box &bx                   = mfi.growntilebox(m_prim_mf->nGrow());
-        const Array4<const Real> &state = state_mf.const_array(mfi);
-        const Array4<Real> &metric_arr  = m_metric_mf->array(mfi);
-        const Array4<Real> &curv_arr    = m_curv_mf->array(mfi);
-
-        ParallelFor(
-            bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
-            {
-                const Real chi = state(ix, iy, iz, c_chi);
-                const Real K   = state(ix, iy, iz, c_K);
-
-                metric_arr(ix, iy, iz, gm_alpha) = state(ix, iy, iz, c_lapse);
-                metric_arr(ix, iy, iz, gm_betax) = state(ix, iy, iz, c_shift1);
-                metric_arr(ix, iy, iz, gm_betay) = state(ix, iy, iz, c_shift2);
-                metric_arr(ix, iy, iz, gm_betaz) = state(ix, iy, iz, c_shift3);
-                metric_arr(ix, iy, iz, gm_gxx)   = state(ix, iy, iz, c_h11) / chi;
-                metric_arr(ix, iy, iz, gm_gxy)   = state(ix, iy, iz, c_h12) / chi;
-                metric_arr(ix, iy, iz, gm_gxz)   = state(ix, iy, iz, c_h13) / chi;
-                metric_arr(ix, iy, iz, gm_gyy)   = state(ix, iy, iz, c_h22) / chi;
-                metric_arr(ix, iy, iz, gm_gyz)   = state(ix, iy, iz, c_h23) / chi;
-                metric_arr(ix, iy, iz, gm_gzz)   = state(ix, iy, iz, c_h33) / chi;
-
-                curv_arr(ix, iy, iz, gk_Kxx) =
-                    (state(ix, iy, iz, c_A11) + (K / 3.0) * state(ix, iy, iz, c_h11)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kxy) =
-                    (state(ix, iy, iz, c_A12) + (K / 3.0) * state(ix, iy, iz, c_h12)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kxz) =
-                    (state(ix, iy, iz, c_A13) + (K / 3.0) * state(ix, iy, iz, c_h13)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kyy) =
-                    (state(ix, iy, iz, c_A22) + (K / 3.0) * state(ix, iy, iz, c_h22)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kyz) =
-                    (state(ix, iy, iz, c_A23) + (K / 3.0) * state(ix, iy, iz, c_h23)) /
-                    chi;
-                curv_arr(ix, iy, iz, gk_Kzz) =
-                    (state(ix, iy, iz, c_A33) + (K / 3.0) * state(ix, iy, iz, c_h33)) /
-                    chi;
-            });
-    }
-}
-
 void BNSLevel::initData()
 {
     BL_PROFILE("BNSLevel::initData");
+#ifndef HAVE_LORENE
+    amrex::Abort("BNS: this build has no LORENE, so it cannot evaluate the "
+                 "initial data. Run Tools/LoreneToAMReX once to write an "
+                 "initial-data checkpoint, then start from it with "
+                 "amr.restart = <chk dir>.");
+#endif
     ensure_aux_multifabs();
     MultiFab &state_new = get_new_data(state_index);
     state_new.setVal(0.0);
@@ -391,22 +330,21 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
     for (int d = 0; d < AMREX_SPACEDIM; ++d)
         centre[d] = 0.5 * (Geom().ProbLo(d) + Geom().ProbHi(d));
 
-    // One cheap LORENE metadata read (single point) for the separation
-    // and stellar radius; StdoutSilencer keeps it quiet.
-    const BNSInitialData::params_t params =
-        SimulationParameters::initial_params();
-    double x0[1] = {0.0};
-    double y0[1] = {0.0};
-    double z0[1] = {0.0};
-    const bns::LoreneBinNSData meta =
-        bns::read_lorene_bin_ns(1, x0, y0, z0, params.id_file.c_str());
-
-    const double cu       = bns::LoreneUnits::coord_unit; // code length -> km
-    const amrex::Real half = 0.5 * meta.dist_mass / cu;   // km -> code
-    const amrex::Real r_star =
-        std::max({meta.rad1_x_comp, meta.rad1_y, meta.rad1_z,
-                  meta.rad1_x_opp}) /
-        cu;
+    // Separation and stellar radius: from the converted checkpoint's
+    // BNSIdMeta record, or from the LORENE file in a converter build
+    // (BNSIdMeta::get() resolves and caches it once).
+    struct StarGeometry
+    {
+        amrex::Real half;   //!< half the separation, code length
+        amrex::Real r_star; //!< stellar radius, code length
+    };
+    static const StarGeometry geometry = []
+    {
+        const bns::BNSIdMeta &meta = bns::BNSIdMeta::get();
+        return StarGeometry{meta.half_sep, meta.r_star};
+    }();
+    const amrex::Real half   = geometry.half;
+    const amrex::Real r_star = geometry.r_star;
 
     // Star centres in the domain-centre-relative frame that
     // Coordinates::compute_coord() returns below (out = (i+0.5)*dx -
@@ -415,10 +353,28 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
     // centre[2]) form compared a centred coordinate against an absolute
     // one, so only cells in the far +x+y+z corner were ever tagged and the
     // stars stayed on the coarsest level.
-    const amrex::Real cx1 = -half;
-    const amrex::Real cx2 = half;
-    const amrex::Real cy  = amrex::Real(0.0);
-    const amrex::Real cz  = amrex::Real(0.0);
+    //
+    // With star tracking on (nstracker.enabled = 1), those LORENE
+    // positions only seed the tracker; after every coarse step
+    // specific_post_timestep() moves them to where the density maximum
+    // actually is, so the spheres follow the stars along the orbit.
+    NSTracker &tracker = ns_tracker();
+    if (tracker.enabled() && !tracker.valid())
+        tracker.set_initial({-half, 0.0, 0.0});
+
+    NSTracker::vec3 star1{-half, 0.0, 0.0};
+    NSTracker::vec3 star2{half, 0.0, 0.0};
+    if (tracker.enabled())
+    {
+        star1 = tracker.star1();
+        star2 = tracker.star2();
+    }
+    const amrex::Real cx1 = star1[0];
+    const amrex::Real cy1 = star1[1];
+    const amrex::Real cz1 = star1[2];
+    const amrex::Real cx2 = star2[0];
+    const amrex::Real cy2 = star2[1];
+    const amrex::Real cz2 = star2[2];
 
     const amrex::Real dx = Geom().CellSize(0);
     const int level      = Level();
@@ -464,12 +420,169 @@ void BNSLevel::tag_cells(amrex::TagBoxArray &tags,
             Coordinates::compute_coord(x, ix, dx, centre[0]);
             Coordinates::compute_coord(y, iy, dx, centre[1]);
             Coordinates::compute_coord(z, iz, dx, centre[2]);
-            const amrex::Real d1 = (x - cx1) * (x - cx1) + (y - cy) * (y - cy) +
-                                   (z - cz) * (z - cz);
-            const amrex::Real d2 = (x - cx2) * (x - cx2) + (y - cy) * (y - cy) +
-                                   (z - cz) * (z - cz);
+            const amrex::Real d1 = (x - cx1) * (x - cx1) +
+                                   (y - cy1) * (y - cy1) +
+                                   (z - cz1) * (z - cz1);
+            const amrex::Real d2 = (x - cx2) * (x - cx2) +
+                                   (y - cy2) * (y - cy2) +
+                                   (z - cz2) * (z - cz2);
             if (d1 < rr2 || d2 < rr2)
                 tag_arrays[box_no](ix, iy, iz) = amrex::TagBox::SET;
         });
     Gpu::streamSynchronize();
+}
+
+NSTracker &BNSLevel::ns_tracker()
+{
+    // Function-local static: one tracker for the whole hierarchy,
+    // configured on first use (after ParmParse has been initialised).
+    static NSTracker tracker = []
+    {
+        amrex::ParmParse pp("nstracker");
+        NSTracker::params_t p;
+        int enabled = 0;
+        int verbose = 0;
+        pp.query("enabled", enabled);
+        pp.query("max_distance", p.max_distance);
+        pp.query("stop_time", p.stop_time);
+        pp.query("verbose", verbose);
+        p.enabled = (enabled != 0);
+        p.verbose = (verbose != 0);
+        return NSTracker(p);
+    }();
+    return tracker;
+}
+
+void BNSLevel::specific_post_timestep()
+{
+    // Level 0's post_timestep runs once per coarse step, after every finer
+    // level has advanced to the same time and been averaged down, and
+    // before the next regrid, the right moment to move the refinement
+    // spheres (cf. BinaryBHLevel's puncture tracking, also done here).
+    NSTracker &tracker = ns_tracker();
+    if (!tracker.enabled() || Level() != 0)
+        return;
+
+    BL_PROFILE("BNSLevel::NSTracker");
+
+    // Location of the global density maximum (the ET thorn reads
+    // Hydro_Analysis_rho_max_loc). Uses the conserved `dens` rather than
+    // the primitive rho: it is always current and averaged down, whereas
+    // the primitives cache is only refreshed inside the RHS. Inside a
+    // star sqrt(gamma) W varies slowly, so the location of the maximum is
+    // the same to within a cell. Covered coarse cells hold the average of
+    // the fine cells below them, so they can never exceed the fine
+    // maximum; scanning coarse -> fine with >= therefore picks the finest
+    // level's location.
+    amrex::Real max_value = -1.0;
+    NSTracker::vec3 max_loc{};
+    const int finest = parent->finestLevel();
+    for (int lev = 0; lev <= finest; ++lev)
+    {
+        const MultiFab &dens_mf =
+            parent->getLevel(lev).get_new_data(state_index);
+        const amrex::Real v = dens_mf.max(c_dens);
+        const IntVect iv    = dens_mf.maxIndex(c_dens);
+        if (v >= max_value)
+        {
+            // Same domain-centre-relative frame as tag_cells().
+            const amrex::Geometry &geom = parent->Geom(lev);
+            const amrex::Real dx        = geom.CellSize(0);
+            for (int d = 0; d < AMREX_SPACEDIM; ++d)
+            {
+                const amrex::Real centre_d =
+                    0.5 * (geom.ProbLo(d) + geom.ProbHi(d));
+                amrex::Real x{};
+                Coordinates::compute_coord(x, iv[d], dx, centre_d);
+                max_loc[d] = x;
+            }
+            max_value = v;
+        }
+    }
+
+    const amrex::Real time = get_state_data(state_index).curTime();
+    const NSTracker::vec3 old_star1 = tracker.star1();
+    const NSTracker::Result result  = tracker.update(max_loc, max_value, time);
+
+    if (tracker.params().verbose)
+    {
+        const auto &s1 = tracker.star1();
+        const auto s2  = tracker.star2();
+        switch (result)
+        {
+        case NSTracker::Result::updated:
+            amrex::Print() << "NSTracker: t = " << time << ", stars at ("
+                           << s1[0] << ", " << s1[1] << ", " << s1[2]
+                           << ") and (" << s2[0] << ", " << s2[1] << ", "
+                           << s2[2] << "), max dens = " << max_value << '\n';
+            break;
+        case NSTracker::Result::jump_rejected:
+            amrex::Print() << "NSTracker: t = " << time
+                           << ", new location (" << max_loc[0] << ", "
+                           << max_loc[1] << ", " << max_loc[2]
+                           << ") not set because too far from old ("
+                           << old_star1[0] << ", " << old_star1[1] << ", "
+                           << old_star1[2] << ")\n";
+            break;
+        case NSTracker::Result::stopped:
+            amrex::Print() << "NSTracker: t = " << time
+                           << ", star location not updated anymore "
+                              "(nstracker.stop_time reached)\n";
+            break;
+        case NSTracker::Result::no_density:
+            amrex::Print() << "NSTracker: t = " << time
+                           << ", star location not set (max dens <= 0)\n";
+            break;
+        case NSTracker::Result::disabled:
+            break;
+        }
+    }
+}
+
+void BNSLevel::specific_post_checkpoint(const std::string &a_dir,
+                                        std::ostream & /*a_os*/)
+{
+    if (Level() != 0 || !amrex::ParallelDescriptor::IOProcessor())
+        return;
+
+    // Every checkpoint carries the initial-data metadata, so any of them
+    // (in particular the t = 0 one from Tools/LoreneToAMReX) can start a
+    // run without LORENE.
+    {
+        std::ofstream ofs(bns::BNSIdMeta::file_in(a_dir));
+        bns::BNSIdMeta::get().write(ofs);
+    }
+
+    NSTracker &tracker = ns_tracker();
+    if (tracker.enabled())
+    {
+        std::ofstream ofs(a_dir + "/NSTracker");
+        tracker.write(ofs);
+    }
+}
+
+void BNSLevel::specific_post_restart()
+{
+    // Rebuild the auxiliary MultiFabs and recover the primitives first.
+    GRMHDAmrLevel::specific_post_restart();
+
+    NSTracker &tracker = ns_tracker();
+    if (!tracker.enabled() || Level() != 0)
+        return;
+
+    const std::string file = parent->theRestartFile() + "/NSTracker";
+    if (!amrex::FileExists(file))
+    {
+        // Checkpoint written before tracking existed (or with it off):
+        // tag_cells() will reseed from the initial-data positions
+        // (BNSIdMeta).
+        amrex::Print() << "NSTracker: no " << file
+                       << ", reseeding from the initial data\n";
+        return;
+    }
+    amrex::Vector<char> buf;
+    amrex::ParallelDescriptor::ReadAndBcastFile(file, buf);
+    std::istringstream iss(std::string(buf.dataPtr(), buf.size()));
+    if (!tracker.read(iss))
+        amrex::Abort("NSTracker: could not parse " + file);
 }
