@@ -8,6 +8,7 @@
 #include "CCZ4RHS.hpp"
 #include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
+#include "DensTagger.hpp"
 #include "GRMHDExternal.hpp"
 #include "GRMHDRHS.hpp"
 #include "IntegratedMovingPunctureGauge.hpp"
@@ -17,6 +18,7 @@
 #include "StateVariables.hpp"
 #include "TensorAlgebra.hpp"
 #include <AMReX_ParmParse.H>
+#include <AMReX_TagBox.H>
 
 using namespace amrex;
 
@@ -57,10 +59,16 @@ void KelvinHelmholtzLevel::initData()
     // Avec is identically zero here (see KelvinHelmholtzInitialData.hpp),
     // so this reduces to broadcasting grmhd.B_background = (Bx0, 0, 0)
     // set by params_2d.txt/params_3d.txt.
+    // Valid box only: ComputeBFromA::curl's stencil reaches
+    // -AFDAO5::afd_deriv_reach_lo..+AFDAO5::afd_deriv_reach_hi (5,4), so
+    // any grown box would read past the evolution.num_ghosts=5 ghost
+    // cells. The prim2con pass below reads only the valid box, and
+    // GRMHD_RecoverPrimitives recomputes B on every RHS evaluation (see
+    // GRMHDRHS.cpp), so nothing downstream needs B outside it.
     const ComputeBFromA::BackgroundField background = GRMHD_BackgroundField();
     for (MFIter mfi(state_new); mfi.isValid(); ++mfi)
     {
-        const Box &bx                 = mfi.growntilebox(2);
+        const Box &bx                 = mfi.tilebox();
         const Array4<const Real> &state = state_new.const_array(mfi);
         const Array4<Real> &prim      = m_prim_mf->array(mfi);
         ParallelFor(bx,
@@ -283,14 +291,49 @@ void KelvinHelmholtzLevel::specific_eval_rhs(amrex::MultiFab &a_soln,
     Gpu::streamSynchronize();
 }
 
-void KelvinHelmholtzLevel::tag_cells(amrex::TagBoxArray &tags,
-                                    amrex::Real /*a_regrid_threshold*/)
+void KelvinHelmholtzLevel::pre_tag_cells()
 {
-    // Fixed single-level grid, matching OTVortexLevel/AlfvenWaveLevel/
-    // BalsaraLevel -- the KH billows grow and eventually fill most of the
-    // shear-layer band, so a uniform grid at the shear-layer resolution
-    // is the natural first choice; AMR tracking of the density gradient
-    // (e.g. refining |grad(rho)| above threshold) is future work, same
-    // caveat as OTVortex's turbulence.
-    amrex::ignore_unused(tags);
+    MultiFab &state_new      = get_new_data(state_index);
+    const auto current_time  = get_state_data(state_index).curTime();
+
+    // 4th-order d2 (DensTagger) needs 2 ghost cells -- identical in shape
+    // to BinaryBHLevel::pre_tag_cells()'s c_chi fill.
+    const int num_ghosts = 2;
+    const int num_comps  = 1;
+
+    FillPatch(*this, state_new, num_ghosts, current_time, state_index,
+              c_dens, num_comps);
+
+    // The first time tag_cells runs (building the initial grid
+    // hierarchy), FillPatch leaves the low-index periodic ghosts of dens
+    // at 0, so the 4th-order stencil sees a jump at every boundary row
+    // and DensTagger would tag almost the whole domain (see
+    // planning/grete_dens_tagger_plan.md's Implementation notes). A
+    // same-level periodic FillBoundary fills them; it does nothing where
+    // FillPatch already did.
+    state_new.FillBoundary(0, NUM_VARS, Geom().periodicity());
+}
+
+void KelvinHelmholtzLevel::tag_cells(amrex::TagBoxArray &tags,
+                                    amrex::Real a_regrid_threshold)
+{
+    // The KH shear layer is exactly the density-gradient feature
+    // DensTagger.hpp was designed for (see
+    // planning/grete_dens_tagger_plan.md): the billows grow along a sharp
+    // density interface, unlike OTVortex's turbulence, which fills the
+    // whole domain with no localized feature to track.
+    MultiFab &state_new = get_new_data(state_index);
+
+    const auto &tag_arrays         = tags.arrays();
+    const auto &state_const_arrays = state_new.const_arrays();
+
+    DensTagger dens_tagger(Geom().CellSize(0), a_regrid_threshold);
+
+    ParallelFor(tags,
+               [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) noexcept
+               {
+                   dens_tagger(ix, iy, iz, tag_arrays[box_no],
+                              state_const_arrays[box_no]);
+               });
+    Gpu::streamSynchronize();
 }

@@ -34,6 +34,12 @@ class KelvinHelmholtzLevel : public GRMHDAmrLevel
     void specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab &a_rhs,
                          const double a_time) override;
 
+    //! Fills 2 ghost cells of c_dens before tag_cells() runs -- DensTagger's
+    //! 4th-order d2_scalar needs the stencil, same as BinaryBHLevel's
+    //! pre_tag_cells() does for c_chi/ChiTagger (see
+    //! planning/grete_dens_tagger_plan.md).
+    void pre_tag_cells() override;
+
     void tag_cells(amrex::TagBoxArray &tags,
                    amrex::Real a_regrid_threshold) override;
 };
