@@ -12,23 +12,16 @@ a matter module built on GRTeclyn's AMReX-native CCZ4 core.
 
 ## Name
 
-<table>
-<tr>
-<td width="320" valign="top">
-  <img src="assets/grete-hermann.jpg" width="300" alt="Grete Hermann">
-</td>
-<td valign="top">
-
 **GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann)
-(1901-1984), a German mathematician and philosopher of physics. In 1935 she
-gave the first published rebuttal of von Neumann's 1932 "no hidden
-variables" proof, correctly identifying the hidden assumption behind it,
-work that went largely unrecognised during her lifetime and was only
-appreciated decades later.
+(1901-1984), a German mathematician and philosopher of physics.
 
-</td>
-</tr>
-</table>
+She took her doctorate under Emmy Noether in Göttingen in 1926. Her thesis
+showed that questions about polynomial ideals can be settled in a finite
+number of steps, an early result in what is now computer algebra. In 1935
+she gave the first published rebuttal of von Neumann's 1932 "no hidden
+variables" proof, correctly identifying the hidden assumption behind it.
+This work went largely unrecognised during her lifetime and was only
+appreciated decades later.
 
 ## Based on
 
