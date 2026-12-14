@@ -1,16 +1,21 @@
-# Low-resolution BNS inspiral with star-tracking AMR, LORENE-free evolution.
+# Low-resolution magnetised BNS inspiral with star-tracking AMR,
+# LORENE-free evolution. Same grid as params_bns_lowres.txt, plus a seed
+# field.
 #
-# Two steps (see README.md, "Initial data without LORENE"):
+# Two steps (see README.md, "Quick start"):
 #
 #   1. Convert once (LORENE-linked tool, run from Examples/BNS):
 #        ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
-#            params_bns_lowres.txt bns.id_checkpoint_only=1 \
-#            amr.check_file=bns_lowres_id_chk
-#      -> bns_lowres_id_chk00000/ (AMReX checkpoint + BNSIdMeta)
+#            params_bns_lowres_mhd.txt bns.id_checkpoint_only=1 \
+#            amr.check_file=bns_lowres_mhd_id_chk
+#      -> bns_lowres_mhd_id_chk00000/ (AMReX checkpoint + BNSIdMeta)
 #
 #   2. Evolve (this executable has no LORENE):
-#        ./BNS3d.gnu.MPI.ex params_bns_lowres.txt \
-#            amr.restart=bns_lowres_id_chk00000
+#        ./BNS3d.gnu.MPI.ex params_bns_lowres_mhd.txt \
+#            amr.restart=bns_lowres_mhd_id_chk00000
+#
+# The seed field is applied by the converter, so step 1 must use this
+# file: a checkpoint converted from params_bns_lowres.txt has no field.
 #
 # The checkpoint freezes the grid hierarchy: the domain / n_cell /
 # max_level / blocking_factor lines below must be the same in both steps.

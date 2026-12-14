@@ -1,10 +1,24 @@
 # Binary neutron star on LORENE Meudon Bin_NS initial data, dynamical
-# spacetime, a poloidal seed field, two AMR levels around the stars and
+# spacetime, a poloidal seed field, nested AMR levels around the stars and
 # NSTracker moving the refined spheres with the density maximum.
 #
-# Run from Examples/BNS (bns.id_file is relative), with a LORENE-enabled
-# build (see README.md). The ET-bundled LORENE reads the gallery file;
-# some standalone LORENE builds segfault on it.
+# Two steps (see README.md, "Quick start"), run from Examples/BNS
+# (bns.id_file is relative):
+#
+#   1. Convert once (LORENE-linked tool):
+#        ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
+#            params_bns_amr_track.txt bns.id_checkpoint_only=1 \
+#            amr.check_file=bns_amr_track_id_chk
+#      -> bns_amr_track_id_chk00000/ (AMReX checkpoint + BNSIdMeta)
+#
+#   2. Evolve (this executable has no LORENE):
+#        ./BNS3d.gnu.MPI.ex params_bns_amr_track.txt \
+#            amr.restart=bns_amr_track_id_chk00000
+#
+# The checkpoint freezes the grid hierarchy: the domain / n_cell /
+# max_level / blocking_factor lines below must be the same in both steps.
+# The ET-bundled LORENE reads the gallery file; some standalone LORENE
+# builds segfault on it (see README.md).
 #
 # Initial data: et_id/G2_I12vs12_D4R33T21_45km.resu (equal mass,
 # M_b ~ 1.4448 Msun each, d ~ 45 km). coord_unit ~ 1.4768 km per code
@@ -22,6 +36,10 @@ bns.id_file   = et_id/G2_I12vs12_D4R33T21_45km.resu
 bns.rho_atmo  = 1.0e-10
 
 # --- seed poloidal field (ET Seed_Magnetic_Fields port) ---
+# Applied by the converter, so it is baked into the ID checkpoint.
+# A_b = 1e5 gives max|B| ~ 8.4e-4 code units (~7e16 G); for a ~1e15 G
+# seed use A_b = 1430 (params_bns_lowres_mhd.txt). See
+# planning/bns_hydro_mhd_fixes.md.
 seed_field.type           = bns_poloidal_interior
 seed_field.A_b            = 1.0e5
 seed_field.P_cut_frac     = 0.04
@@ -94,14 +112,21 @@ ccz4.kappa1      = 0.1
 ccz4.kappa2      = 0.0
 ccz4.kappa3      = 1.0
 ccz4.covariantZ4 = 1
+gauge.eta        = 0.75
 evolution.sigma  = 0.1
-xi_damping       = 1.5
+# Lorenz-gauge damping: explicit RK needs xi*alpha*dt_coarse below ~2.5.
+# Here dt_coarse = 0.25 * 16 = 4, so xi <= ~0.6. The earlier xi = 1.5
+# made Psi grow on level 0 (see params_bns_lowres_mhd.txt).
+xi_damping       = 0.5
 
 # --- time stepping / output ---
 # stop_time = 100 is ~1/7 of an orbit: each star moves ~13 code length,
 # ~52 finest cells, enough to see the grid follow the stars.
-evolution.stop_time = 100.0
-evolution.max_steps = 100000
-amr.v               = 1
-amr.plot_int        = 20
-amr.check_int       = 50
+evolution.dt_multiplier = 0.25
+evolution.stop_time     = 100.0
+evolution.max_steps     = 100000
+amr.v                   = 1
+amr.plot_int            = 20
+amr.check_int           = 50
+amr.plot_file           = plt_bns_amr_track
+amr.check_file          = chk_bns_amr_track

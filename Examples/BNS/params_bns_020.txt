@@ -1,7 +1,7 @@
 # BNS inspiral at finest dx = 0.2 (~300 m) with star-tracking AMR, LORENE-free evolution.
 # Same physics as params_bns_lowres.txt; only the grid hierarchy differs.
 #
-# Two steps (see README.md, "Initial data without LORENE"):
+# Two steps (see README.md, "Quick start"):
 #
 #   1. Convert once (LORENE-linked tool, run from Examples/BNS):
 #        ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \

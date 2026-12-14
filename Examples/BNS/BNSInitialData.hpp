@@ -18,9 +18,9 @@
 #include "SeedMagneticField.hpp"
 
 //! Loads LORENE Meudon Bin_NS initial data for a binary neutron star and
-//! (optionally) seeds a poloidal magnetic vector potential.  The real
-//! fill_level() is a stub that
-//! Aborts so the Phase-2 build scaffold links.
+//! (optionally) seeds a poloidal magnetic vector potential.  Only the
+//! LORENE-linked converter (Tools/LoreneToAMReX) calls this; the
+//! evolution build starts from the checkpoint the converter writes.
 class BNSInitialData
 {
   public:

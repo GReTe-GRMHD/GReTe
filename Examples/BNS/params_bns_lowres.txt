@@ -1,6 +1,6 @@
 # Low-resolution BNS inspiral with star-tracking AMR, LORENE-free evolution.
 #
-# Two steps (see README.md, "Initial data without LORENE"):
+# Two steps (see README.md, "Quick start"):
 #
 #   1. Convert once (LORENE-linked tool, run from Examples/BNS):
 #        ../../Tools/LoreneToAMReX/LoreneToAMReX3d.gnu.MPI.ex \
