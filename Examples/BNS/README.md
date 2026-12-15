@@ -173,12 +173,13 @@ Under `Tests/GRMHD/`:
 Tests/GRMHD/run_bns_decomposition_test.sh      # pure math, no LORENE/AMReX -> ALL TESTS PASSED
 Tests/GRMHD/run_lorene_reader_stub_test.sh     # no-LORENE build throws     -> [ ok ] threw runtime_error
 Tests/GRMHD/run_ns_tracker_test.sh             # NSTracker logic
-LORENE_HOME=/path/to/LORENE BNS_ID_FILE=Examples/BNS/et_id/G2_I12vs12_D4R33T21_45km.resu \
+LORENE_HOME=/path/to/LORENE \
   Tests/GRMHD/run_lorene_bin_ns_smoke_test.sh  # reads the real file      -> SMOKE TEST PASSED
 ```
 
-The smoke test's built-in defaults for `LORENE_HOME` / `BNS_ID_FILE`
-are paths on one developer machine, so set both explicitly.
+The smoke test skips unless `LORENE_HOME` is set. It reads
+`et_id/G2_I12vs12_D4R33T21_45km.resu` (download it first) unless
+`BNS_ID_FILE` points elsewhere.
 
 ## Licences
 
