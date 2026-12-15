@@ -113,7 +113,6 @@ int main()
     params.acc         = 1.0e-8;
     params.max_iter    = 100;
 
-    const GRHydroCon2Prim c2p(params);
     const GRMetricState g = flat_metric();
 
     std::printf("v_A     = %.17g\n", std::sqrt(alfven_vA2()));
@@ -133,6 +132,13 @@ int main()
     const Real dx    = 6.283185307 / n_cell;
 
     int n_failed_recover = 0;
+    for (const Con2PrimMethod method :
+         {Con2PrimMethod::Kastaun, Con2PrimMethod::Noble})
+    {
+    params.method = method;
+    const GRHydroCon2Prim c2p(params);
+    const std::string mname =
+        method == Con2PrimMethod::Kastaun ? "kastaun" : "noble";
     for (int i = 0; i < n_cell; ++i)
     {
         const Real x           = (i + 0.5) * dx;
@@ -153,16 +159,16 @@ int main()
             ++n_failed_recover;
             if (n_failed_recover <= 3)
             {
-                std::printf("  recover() FAILED at i=%d x=%.6f "
+                std::printf("  [%s] recover() FAILED at i=%d x=%.6f "
                             "(dens=%.6g tau=%.6g scon=%.6g,%.6g,%.6g)\n",
-                            i, x, cons.dens, cons.tau, cons.sconx, cons.scony,
+                            mname.c_str(), i, x, cons.dens, cons.tau, cons.sconx, cons.scony,
                             cons.sconz);
             }
             ++failures;
             continue;
         }
 
-        const std::string at = " @i=" + std::to_string(i);
+        const std::string at = " [" + mname + "] @i=" + std::to_string(i);
         // acc = 1e-8, so demand a little looser than that.
         const Real tol = 1.0e-7;
         check_close("rho" + at, out.rho, p.rho, tol);
@@ -175,15 +181,17 @@ int main()
         check_close("By" + at, out.By, p.By, tol);
         check_close("Bz" + at, out.Bz, p.Bz, tol);
     }
+    }
 
     if (n_failed_recover > 0)
     {
         std::printf("\n%d of %d points failed recover().\n", n_failed_recover,
-                    n_cell);
+                    2 * n_cell);
     }
     if (failures == 0)
     {
-        std::printf("\nRound-trip exact at all %d points.\n", n_cell);
+        std::printf("\nRound-trip exact at all %d points, both methods.\n",
+                    n_cell);
         return 0;
     }
     std::printf("\n%d check(s) FAILED.\n", failures);

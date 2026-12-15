@@ -106,6 +106,22 @@ cs^2 = Γ P / (ρ h),  h = 1 + ε + P/ρ                 (EOSIdealGas::sound_spe
 mu = 1/(h W)                    (Con2PrimIdealGas::detail::FRoot's root variable)
 ```
 
+### `Con2PrimNoble.hpp`, `Con2PrimDispatch.hpp`, `Con2PrimMethodParam.hpp`
+A second con2prim method, chosen with `grmhd.con2prim_method = kastaun | noble`
+(default `kastaun`). `Con2PrimNoble` is the Noble et al. (2006) 2D
+Newton-Raphson for (W, v^2), ported from GRHydro's `GRHydro_Con2PrimM_ptold`
+with its helper names and constants (GPLv2+). It is seeded with the previous
+primitives (GRMHDRHS.cpp reads them from prim_mf before overwriting them) and
+falls back to v = 0, eps = tau/dens if they are unusable.
+`Con2PrimDispatch::recover_with_fallback` calls the chosen method; for
+`kastaun` it is exactly `Con2PrimIdealGas::recover_with_fallback`. For `noble`
+it applies Kastaun's rules to the result: W > sqrt(1 + z_lim^2) fails at a
+dense point and is speed-limited (rho = d/w_lim, v scaled to v_lim) at low
+density; failures get the same low-density atmosphere fallback. Noble clamps
+a negative eps to 0 where GRHydro would retry with a polytrope, unless the
+enthalpy has collapsed (h = w/rho0 < 0.5, `H_MIN`), which is a spurious root
+(|S| > tau + D) and fails. `con2prim_acc` / `con2prim_max_iter` apply to kastaun only.
+
 ---
 
 ## Riemann solver and stress-energy tensor (Soton ports)

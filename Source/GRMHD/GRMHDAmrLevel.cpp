@@ -7,6 +7,7 @@
 
 #include "GRMHDAmrLevel.hpp"
 
+#include "Con2PrimMethodParam.hpp"
 #include "GRMHDRHS.hpp"
 #include "GRMHDStateInterp.hpp"
 #include "SimulationParameters.hpp"
@@ -71,6 +72,9 @@ void GRMHDAmrLevel::ensure_aux_multifabs()
     {
         m_prim_mf = std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_PRIM_VARS,
                                                nghost);
+        // Zero: con2prim reads the previous primitives as its initial guess,
+        // and rho = 0 makes it use its fallback guess.
+        m_prim_mf->setVal(0.0);
         m_metric_mf =
             std::make_unique<MultiFab>(ba, dm, NUM_GRMHD_METRIC_COMPS, nghost);
         m_curv_mf =
@@ -78,8 +82,10 @@ void GRMHDAmrLevel::ensure_aux_multifabs()
     }
     if (!m_con2prim)
     {
-        m_con2prim =
-            std::make_unique<GRHydroCon2Prim>(SimulationParameters::con2prim_params());
+        GRHydroCon2Prim::Params c2p_params =
+            SimulationParameters::con2prim_params();
+        read_con2prim_method(c2p_params);
+        m_con2prim = std::make_unique<GRHydroCon2Prim>(c2p_params);
     }
 }
 

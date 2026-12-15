@@ -7,6 +7,7 @@
 #ifndef GRHYDROCON2PRIM_HPP_
 #define GRHYDROCON2PRIM_HPP_
 
+#include "Con2PrimDispatch.hpp"
 #include "Con2PrimIdealGas.hpp"
 #include "GRMHDExternal.hpp"
 
@@ -44,6 +45,10 @@ class GRHydroCon2Prim
         amrex::Real b_lim       = 1e2;  //!< magnetization limit
         amrex::Real acc         = 1e-8; //!< required accuracy
         int max_iter            = 100;
+        //! con2prim method (`grmhd.con2prim_method`, see
+        //! Con2PrimMethodParam.hpp). max_iter and acc apply to kastaun
+        //! only; noble keeps GRHydro's own constants (Con2PrimNoble.hpp).
+        Con2PrimMethod method = Con2PrimMethod::Kastaun;
     };
 
     explicit GRHydroCon2Prim(const Params &params);
@@ -55,9 +60,8 @@ class GRHydroCon2Prim
     //! atmosphere) only for a genuine, unrecoverable failure, an
     //! atmosphere reset itself counts as success, matching RePrimAnd's
     //! own `report::failed()` convention (see Con2PrimIdealGas.hpp).
-    //! `prim_seed` is accepted for interface compatibility with the
-    //! previous (Newton-seeded) RePrimAnd path but is unused by the
-    //! bracketed root-find this class now wraps; see Con2PrimIdealGas.hpp.
+    //! `prim_seed` (the previous primitives) is the initial guess for the
+    //! noble method; kastaun's bracketed root-find does not use it.
     //!
     //! A genuine failure at a low-density point (dens / sqrt(gamma) <
     //! rho_strict, finite input) is reset to the atmosphere instead and
@@ -78,13 +82,13 @@ class GRHydroCon2Prim
     void to_conserved(const GRMHDPrimState &prim, const GRMetricState &metric,
                       GRMHDConsState &cons_out, amrex::Real Bcons_out[3]) const;
 
-    //! Exposes the plain-data `Con2PrimIdealGas::Params` this object
-    //! wraps, so a device kernel (e.g. GRMHDRHS.cpp's con2prim pass) can
-    //! fetch it ONCE on the host and capture it by value into an
-    //! `amrex::ParallelFor` lambda, calling `Con2PrimIdealGas::recover`
-    //! directly per cell instead of going through this class's
-    //! (host-only) `recover()`; see the plan doc sec. 6.
-    [[nodiscard]] Con2PrimIdealGas::Params engine_params() const;
+    //! Exposes the plain-data `Con2PrimDispatch::Params` this object
+    //! wraps (method + both methods' parameters), so a device kernel
+    //! (e.g. GRMHDRHS.cpp's con2prim pass) can fetch it ONCE on the host
+    //! and capture it by value into an `amrex::ParallelFor` lambda,
+    //! calling `Con2PrimDispatch::recover_with_fallback` directly per
+    //! cell instead of going through this class's (host-only) `recover()`.
+    [[nodiscard]] Con2PrimDispatch::Params engine_params() const;
 
   private:
     Params m_params;

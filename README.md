@@ -228,5 +228,6 @@ Copyright (C) 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
 GReTe is released under the GNU General Public License, version 3 or later
 (see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md)). Some files ported from other codes keep their
 original licences (GPL v2 or later, LGPL v3, BSD 2-Clause); they are listed
-in [`THIRD_PARTY.md`](THIRD_PARTY.md). Executables built from the BNS
-example and `Tools/LoreneToAMReX` are covered by the GPL.
+in [`THIRD_PARTY.md`](THIRD_PARTY.md). Because the core includes a
+GPL-derived con2prim (`Source/GRMHD/Con2PrimNoble.hpp`), GReTe executables
+are covered by the GPL.
