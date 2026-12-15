@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 // Does the in-house con2prim engine (Con2PrimIdealGas.hpp, via the
 // GRHydroCon2Prim wrapper) recover the Alfven-wave initial data exactly
 // at t = 0? Originally written against the RePrimAnd-backed

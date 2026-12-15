@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# GReTe
+# Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+
 """z = 0 density slices with the AMR level outlines, from AMReX plotfiles.
 
 Minimal native-format reader (Header, Level_N/Cell_H, Cell_D_*); composites

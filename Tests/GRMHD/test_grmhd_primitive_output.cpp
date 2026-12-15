@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 #include "GRMHDPrimitiveOutput.hpp"
 
 #include <cstdio>

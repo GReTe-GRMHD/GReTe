@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# GReTe
+# Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+
 set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"

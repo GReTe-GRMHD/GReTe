@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# GReTe
+# Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+
 """2D (z = 0) rest-mass density movie from AMReX plotfiles.
 
 The plotfiles hold conserved variables only, so the primitive rest-mass

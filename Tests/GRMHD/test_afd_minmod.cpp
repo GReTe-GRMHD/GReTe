@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 // Kernel identities and monotonicity for AFDAO5::minmod_recon_o2.
 // Build and run:  Tests/GRMHD/run_afd_minmod_test.sh
 

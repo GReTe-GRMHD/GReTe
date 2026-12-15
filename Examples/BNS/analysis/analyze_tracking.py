@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# GReTe
+# Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+
 """Star tracking vs. AMR grids for the low-res BNS run.
 
 Reads every bns_*.log (NSTracker lines) and grid_log.txt (AMReX grid log)

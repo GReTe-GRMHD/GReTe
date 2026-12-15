@@ -1,3 +1,9 @@
+/* GReTe
+ * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
+ */
+
 // GRHydroCon2Prim's atmosphere fallback: a con2prim failure in a
 // low-density cell (dens / sqrt(gamma) < rho_strict) resets the point to
 // the artificial atmosphere instead of returning NaN primitives; a failure
