@@ -210,3 +210,23 @@ parameter-only check:
 ```bash
 ./AlfvenWave3d.gnu.MPI.ex params.txt -- -check_params
 ```
+
+## Citation
+
+If you use GReTe, please cite the RAKI paper:
+
+> R. Matur, B. Karakas, I. Hawke, N. Andersson, *RAKI: High-Order Alternative
+> Finite Differences for General Relativistic Magnetohydrodynamics* (2026),
+> [arXiv:2610.39792](https://arxiv.org/abs/2610.39792).
+
+Citation metadata is in [`CITATION.cff`](CITATION.cff).
+
+## License
+
+Copyright (C) 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
+
+GReTe is released under the GNU General Public License, version 3 or later
+(see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md)). Some files ported from other codes keep their
+original licences (GPL v2 or later, LGPL v3, BSD 2-Clause); they are listed
+in [`THIRD_PARTY.md`](THIRD_PARTY.md). Executables built from the BNS
+example and `Tools/LoreneToAMReX` are covered by the GPL.
