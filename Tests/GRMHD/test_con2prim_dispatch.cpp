@@ -47,6 +47,16 @@ static void check_rel(const std::string &what, Real got, Real want)
     }
 }
 
+static void check_tol(const std::string &what, Real got, Real want, Real tol)
+{
+    if (!(std::fabs(got - want) <= tol * std::fabs(want)))
+    {
+        std::printf("  FAIL %-36s got %+.17g want %+.17g\n", what.c_str(), got,
+                    want);
+        ++failures;
+    }
+}
+
 static bool same_bits(const void *a, const void *b, std::size_t n)
 {
     return std::memcmp(a, b, n) == 0;
@@ -153,7 +163,8 @@ int main()
         check_rel(tc.name + " agree velz", nob.velz, got.velz);
     }
 
-    // noble_low_density_reset / noble_dense_failure
+    // noble_superluminal_S: |S| = 10 (tau + D). Kastaun clamps eps and
+    // succeeds; Noble's cold (epsnegative) solve must give the same.
     for (const Real rho : {1e-8, 1e-3})
     {
         const GRMetricState g = flat_metric();
@@ -163,28 +174,52 @@ int main()
         Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
         cons.sconx = 10.0 * (cons.tau + cons.dens);
 
+        GRMHDPrimState ko{}, no{};
+        GRMHDConsState kc{}, nc{};
+        bool kr = true, nr = true;
+        const bool kok = Con2PrimDispatch::recover_with_fallback(
+            pk, cons, Bcons, g, truth, ko, kc, kr);
+        const bool nok = Con2PrimDispatch::recover_with_fallback(
+            pn, cons, Bcons, g, truth, no, nc, nr);
+        const std::string at = " rho=" + std::to_string(rho);
+        check_true("noble_superluminal_S: kastaun ok" + at, kok && !kr);
+        check_true("noble_superluminal_S: noble ok" + at, nok && !nr);
+        check_tol("noble_superluminal_S rho" + at, no.rho, ko.rho, 1e-8);
+        check_tol("noble_superluminal_S velx" + at, no.velx, ko.velx, 1e-8);
+        check_true("noble_superluminal_S eps" + at, no.eps == ko.eps);
+    }
+
+    // atmosphere_fallback: the low-density reset / dense failure rule
+    for (const Real rho : {1e-8, 1e-3})
+    {
+        const GRMetricState g = flat_metric();
+        const GRMHDPrimState truth = prim(rho, 0.1, 0.2, 0, 0, 1e-4, 0, 0);
+        GRMHDConsState cons{};
+        Real Bcons[3];
+        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
         GRMHDPrimState out{};
         GRMHDConsState cout{};
         bool reset = false;
-        const bool ok = Con2PrimDispatch::recover_with_fallback(
-            pn, cons, Bcons, g, truth, out, cout, reset);
+        const bool ok = Con2PrimDispatch::detail::atmosphere_fallback(
+            1e-10, pn.rho_strict, cons, Bcons, g, out, cout, reset);
         if (rho < pn.rho_strict)
         {
-            check_true("noble_low_density_reset: ok", ok);
-            check_true("noble_low_density_reset: atmo_reset", reset);
-            check_true("noble_low_density_reset: rho", out.rho == 1e-10);
-            check_true("noble_low_density_reset: v",
+            check_true("atmosphere_fallback low: ok", ok);
+            check_true("atmosphere_fallback low: atmo_reset", reset);
+            check_true("atmosphere_fallback low: rho", out.rho == 1e-10);
+            check_true("atmosphere_fallback low: v",
                        out.velx == 0 && out.vely == 0 && out.velz == 0);
+            check_true("atmosphere_fallback low: B kept", out.Bx == 1e-4);
             GRMHDConsState want{};
             Real Bw[3];
             Con2PrimIdealGas::to_conserved(out, g, want, Bw);
-            check_true("noble_low_density_reset: cons_out",
+            check_true("atmosphere_fallback low: cons_out",
                        same_bits(&want, &cout, sizeof(want)));
         }
         else
         {
-            check_true("noble_dense_failure: returns false", !ok);
-            check_true("noble_dense_failure: no reset", !reset);
+            check_true("atmosphere_fallback dense: returns false", !ok);
+            check_true("atmosphere_fallback dense: no reset", !reset);
         }
     }
 

@@ -2,7 +2,9 @@
  * Copyright 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
  *
  * This file is derived from the Einstein Toolkit thorn GRHydro
- * (src/GRHydro_Con2PrimM_pt.c, routine GRHydro_Con2PrimM_ptold), which is
+ * (src/GRHydro_Con2PrimM_pt.c, routine GRHydro_Con2PrimM_ptold, and its
+ * epsnegative fallback src/GRHydro_Con2PrimM_polytype_pt.c, routine
+ * GRHydro_Con2PrimM_Polytype_pt), which is
  * itself derived from PVS_GRMHD,
  * Copyright 2006 Scott C. Noble, Charles F. Gammie, Jonathan C. McKinney,
  * and Luca Del Zanna,
@@ -106,9 +108,6 @@ constexpr Real MIN_NEWT_TOL   = 1.0e-10;
 constexpr int EXTRA_NEWT_ITER = 2;
 constexpr Real W_TOO_BIG      = 1.e20;
 constexpr Real FAIL_VAL       = 1.e30;
-//! GReTe, not GRHydro: a root with specific enthalpy h = w / rho0 below
-//! this is spurious (see recover); above it a negative eps is clamped.
-constexpr Real H_MIN = 0.5;
 
 //! GRHydro's `struct LocGlob`.
 struct LocGlob
@@ -279,6 +278,247 @@ twod_newton_raphson(Real x[2], Real gammaeos, const LocGlob &lg)
     }
     return 1;
 }
+
+//! GRHydro_Con2PrimM_polytype_pt.c: con2prim for p = K rho^Gamma, used by
+//! GRHydro when the Noble solve gives eps < 0 (epsnegative). GReTe calls
+//! it with K = 0 (cold matter, p = eps = 0), the ideal-gas counterpart of
+//! Con2PrimIdealGas's eps clamp. Structure, constants and iteration as in
+//! GRHydro; `sc` is K * D with D undensitized (GRHydro passes the
+//! densitized K * dens and undensitizes it for p but not for s100/s200;
+//! the two agree only for sqrt(gamma) = 1, and not at all when K = 0).
+namespace poly
+{
+constexpr Real NEWT_TOL2 = 1.0e-15;
+
+struct LocGlobP
+{
+    Real Bsq, QdotBsq, Qtsq, D;
+    Real W_for_gnr2, rho_for_gnr2, W_for_gnr2_old, rho_for_gnr2_old;
+    Real t4, t7, t24, two_Bsq, t300, t400, s200, s100;
+};
+
+//! residual of W = (1 + Gamma K rho^(Gamma-1)/(Gamma-1)) D^2 / rho for rho
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+func_rho(const Real x[1], Real dx[1], Real &f, Real &df, Real gammaeos,
+         const LocGlobP &lg)
+{
+    const Real gm1   = gammaeos - 1.;
+    const Real rho   = x[0];
+    const Real W     = lg.W_for_gnr2;
+    const Real t40   = std::pow(rho, gm1);
+    const Real resid = (rho * W + (-t40 * lg.s100 - lg.D) * lg.D);
+    const Real t14   = t40 / rho; // rho^(g-2)
+    const Real jac   = -t14 * lg.s200 + W;
+    dx[0]            = -resid / jac;
+    df               = -resid * resid;
+    f                = -0.5 * df;
+}
+
+//! 1D Newton for rho given W (GRHydro's gnr2; its doing_extra is never
+//! set, so no extra iterations are done)
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int gnr2(Real x[1], Real gammaeos,
+                                                  const LocGlobP &lg)
+{
+    Real f = 1., df = 1., dx[1];
+    Real errx           = 1.;
+    int n_iter          = 0;
+    bool keep_iterating = true;
+    while (keep_iterating)
+    {
+        func_rho(x, dx, f, df, gammaeos, lg);
+        x[0] += dx[0];
+        errx = (x[0] == 0.) ? std::fabs(dx[0]) : std::fabs(dx[0] / x[0]);
+        x[0] = std::fabs(x[0]);
+        if ((std::fabs(errx) <= NEWT_TOL2) || (n_iter >= (MAX_NEWT_ITER - 1)))
+            keep_iterating = false;
+        n_iter++;
+    }
+    if ((!std::isfinite(f)) || (!std::isfinite(df)) || (!std::isfinite(x[0])))
+        return 2;
+    if (std::fabs(errx) <= MIN_NEWT_TOL)
+        return 0;
+    return 1;
+}
+
+//! rho for the current W, with GRHydro's x10 retry on a failed solve
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int rho_of_W(Real gammaeos,
+                                                      LocGlobP &lg)
+{
+    Real rho_g    = lg.rho_for_gnr2;
+    Real x_rho[1] = {rho_g};
+    int retval    = 0;
+    int ntries    = 0;
+    while ((retval = gnr2(x_rho, gammaeos, lg)) && (ntries++ < 10))
+    {
+        rho_g *= 10.;
+        x_rho[0] = rho_g;
+    }
+    lg.rho_for_gnr2_old = lg.rho_for_gnr2;
+    lg.rho_for_gnr2     = x_rho[0];
+    return retval;
+}
+
+//! residual and Newton step of the W equation (GRHydro's func_W)
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+func_W(const Real x[1], Real dx[1], Real &f, Real &df, Real gammaeos,
+       LocGlobP &lg)
+{
+    const Real W      = x[0];
+    lg.W_for_gnr2_old = lg.W_for_gnr2;
+    lg.W_for_gnr2     = W;
+    (void)rho_of_W(gammaeos, lg); // GRHydro ignores this retval too
+    const Real rho     = lg.rho_for_gnr2;
+    const Real gm1     = gammaeos - 1.;
+    const Real rho_gm1 = std::pow(rho, gm1);
+    const Real drho_dW = -rho * rho / (-rho_gm1 * lg.s200 + W * rho);
+    const Real t15     = -(lg.D - rho) * (lg.D + rho);
+    const Real t200    = W + lg.two_Bsq;
+    const Real t1000   = rho * drho_dW;
+    const Real resid =
+        (lg.t300 +
+         (lg.t4 + lg.t4 + (lg.t400 + t15 * (lg.t7 + t200 * W)) * W) * W) *
+        lg.t24;
+    const Real jac =
+        2 *
+        (lg.t4 + (lg.t400 + t15 * lg.t7 +
+                  (3.0 * t15 * lg.Bsq + lg.t7 * t1000 +
+                   (t15 + t15 + t1000 * t200) * W) *
+                      W) *
+                     W) *
+        lg.t24;
+    dx[0] = -resid / jac;
+    df    = -resid * resid;
+    f     = -0.5 * df;
+}
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int
+oned_newton_raphson(Real x[1], Real gammaeos, LocGlobP &lg)
+{
+    Real f = 1., df = 1., dx[1];
+    Real errx           = 1.;
+    int n_iter          = 0;
+    int i_extra         = 0;
+    int doing_extra     = 0;
+    bool keep_iterating = true;
+    while (keep_iterating)
+    {
+        func_W(x, dx, f, df, gammaeos, lg);
+        x[0] += dx[0];
+        errx = (x[0] == 0.) ? std::fabs(dx[0]) : std::fabs(dx[0] / x[0]);
+        x[0] = std::fabs(x[0]);
+        if ((std::fabs(errx) <= NEWT_TOL) && (doing_extra == 0) &&
+            (EXTRA_NEWT_ITER > 0))
+            doing_extra = 1;
+        if (doing_extra == 1)
+            i_extra++;
+        if (((std::fabs(errx) <= NEWT_TOL) && (doing_extra == 0)) ||
+            (i_extra > EXTRA_NEWT_ITER) || (n_iter >= (MAX_NEWT_ITER - 1)))
+            keep_iterating = false;
+        n_iter++;
+    }
+    if ((!std::isfinite(f)) || (!std::isfinite(df)) || (!std::isfinite(x[0])))
+        return 2;
+    if (std::fabs(errx) <= MIN_NEWT_TOL)
+        return 0;
+    return 1;
+}
+
+//! Polytype con2prim. Inputs are undensitized: D, S^i (upper), B^i, plus
+//! Bsq = B.B, QdotB = S.B, Qtsq = S.S, the seed's v^2 and sc = K D. On
+//! success fills rho, eps, press, vel; returns false where GRHydro sets
+//! retval != 0 or epsnegative (here u < 0: u == 0 is the K = 0 solution,
+//! not a failure).
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+recover(Real gammaeos, Real sc, Real D, Real usx, Real usy, Real usz, Real Bx,
+        Real By, Real Bz, Real Bsq, Real QdotB, Real Qtsq, Real seed_vsq,
+        GRMHDPrimState &prim_out)
+{
+    LocGlobP lg;
+    lg.Bsq     = Bsq;
+    lg.QdotBsq = QdotB * QdotB;
+    lg.Qtsq    = Qtsq;
+    lg.D       = D;
+
+    const Real t2 = lg.D * lg.D;
+    lg.t4         = lg.QdotBsq * t2;
+    lg.t7         = lg.Bsq * lg.Bsq;
+    lg.t24        = 1 / t2;
+    lg.two_Bsq    = lg.Bsq + lg.Bsq;
+    lg.t300       = lg.QdotBsq * lg.Bsq * t2;
+    lg.t400       = lg.Qtsq * t2;
+
+    lg.s200            = lg.D * gammaeos * sc;
+    const Real g_o_gm1 = (gammaeos / (gammaeos - 1.));
+    lg.s100            = g_o_gm1 * sc;
+
+    /* calculate W from last timestep and use for guess */
+    Real vsq = seed_vsq;
+    if ((vsq < 0.) && (std::fabs(vsq) < 1.0e-13))
+        vsq = std::fabs(vsq);
+    if (!(vsq >= 0. && vsq < 1.)) // GRHydro: retval = 2; GReTe: v = 0 guess
+        vsq = 0.;
+
+    const Real gammasq = 1. / (1. - vsq);
+    Real gamma         = std::sqrt(gammasq);
+    Real rho0          = lg.D / gamma;
+    const Real gm1     = gammaeos - 1.;
+    Real rho_gm1       = std::pow(rho0, gm1);
+    Real p             = sc * rho_gm1 / gamma;
+    Real u             = p / gm1;
+    const Real w       = rho0 + u + p;
+    Real W_last        = w * gammasq;
+
+    // Make sure that W is large enough so that v^2 < 1 :
+    int i_increase = 0;
+    while (((W_last * W_last * W_last * (W_last + 2. * lg.Bsq) -
+             lg.QdotBsq * (2. * W_last + lg.Bsq)) <=
+            W_last * W_last * (lg.Qtsq - lg.Bsq * lg.Bsq)) &&
+           (i_increase < 10))
+    {
+        W_last *= 10.;
+        i_increase++;
+    }
+
+    lg.W_for_gnr2 = lg.W_for_gnr2_old = W_last;
+    lg.rho_for_gnr2 = lg.rho_for_gnr2_old = rho0;
+
+    Real x_1d[1] = {W_last};
+    if (oned_newton_raphson(x_1d, gammaeos, lg) != 0 || x_1d[0] == FAIL_VAL)
+        return false;
+    const Real W = x_1d[0];
+    if (W <= 0. || W > W_TOO_BIG)
+        return false;
+
+    // GRHydro solves rho once more for the final W (lg holds it from the
+    // last func_W call)
+    if (rho_of_W(gammaeos, lg) != 0)
+        return false;
+
+    rho0                = lg.rho_for_gnr2;
+    rho_gm1             = std::pow(rho0, gm1);
+    const Real utsq     = (lg.D - rho0) * (lg.D + rho0) / (rho0 * rho0);
+    const Real gamma_sq = 1. + utsq;
+    gamma               = std::sqrt(gamma_sq);
+
+    p = sc * rho_gm1 / gamma;
+    u = p / gm1;
+    if ((rho0 <= 0.) || (u < 0.))
+        return false;
+
+    const Real g_o_WBsq = 1. / (W + lg.Bsq);
+    const Real QdB_o_W  = QdotB / W;
+
+    prim_out.rho   = rho0;
+    prim_out.eps   = u / rho0;
+    prim_out.press = p;
+    prim_out.velx  = g_o_WBsq * (usx + QdB_o_W * Bx);
+    prim_out.vely  = g_o_WBsq * (usy + QdB_o_W * By);
+    prim_out.velz  = g_o_WBsq * (usz + QdB_o_W * Bz);
+    return std::isfinite(prim_out.rho) && std::isfinite(prim_out.velx) &&
+           std::isfinite(prim_out.vely) && std::isfinite(prim_out.velz);
+}
+} // namespace poly
+
 } // namespace detail
 
 //! Recovers (rho, eps, press, vel, B) from (dens, scon, tau) and Bcons.
@@ -420,21 +660,28 @@ recover(const Params &p, const GRMHDConsState &cons, const Real Bcons[3],
     pr              = pressure_rho0_w(rho0, w, gammaeos);
     u               = w - (rho0 + pr);
 
-    if (rho0 <= 0.)
-        return false;
-    // GRHydro flags u < 0 (epsnegative) and retries with a polytropic
-    // con2prim. GReTe clamps a negative eps (cold matter, truncation
-    // error; at a stellar surface eps ~ -1e-2 is common) to
-    // eps = press = 0, as Con2PrimIdealGas does, keeping rho and v from
-    // the solution. A root where the enthalpy has collapsed (h -> 0,
-    // which Newton converges to when |S| > tau + D) is spurious and
-    // stays a failure.
-    if (w < H_MIN * rho0)
-        return false;
-    if (u <= 0.)
+    // GRHydro: rho0 <= 0 or u <= 0 sets epsnegative and the point is
+    // recovered again with the polytropic con2prim. GReTe does the same
+    // with K = 0 (cold: eps = press = 0). This also catches the spurious
+    // root with collapsed enthalpy (h -> 0) that Newton can converge to
+    // for very cold or superluminal-momentum states.
+    if ((rho0 <= 0.) || (u <= 0.))
     {
-        u  = 0.;
-        pr = 0.;
+        // the seed's v^2 (vsq now holds the Noble solution's)
+        const Real seed_vsq =
+            seed_ok ? gxx * seed.velx * seed.velx + gyy * seed.vely * seed.vely +
+                          gzz * seed.velz * seed.velz +
+                          2 * (gxy * seed.velx * seed.vely +
+                               gxz * seed.velx * seed.velz +
+                               gyz * seed.vely * seed.velz)
+                    : 0.;
+        if (!poly::recover(gammaeos, /*sc = K D with K =*/0.0, lg.D, usx, usy,
+                           usz, Bx, By, Bz, lg.Bsq, QdotB, lg.Qtsq, seed_vsq,
+                           prim_out))
+            return false;
+        if (prim_out.rho <= p.rho_atmo_cut)
+            set_atmosphere();
+        return true;
     }
 
     const Real g_o_WBsq = 1. / (W + lg.Bsq);

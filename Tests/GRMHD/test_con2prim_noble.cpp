@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using amrex::Real;
@@ -48,6 +49,25 @@ static void check_rel(const std::string &what, Real got, Real want)
                     want);
         ++failures;
     }
+}
+
+// Kastaun's recovery of the same state: the reference for Noble's cold
+// (eps = 0) fallback, which Kastaun reaches by clamping eps_raw < 0.
+static GRMHDPrimState kastaun_answer(const GRMHDConsState &c,
+                                     const Real Bcons[3],
+                                     const GRMetricState &g, Real rho_atmo)
+{
+    const Con2PrimIdealGas::Params pk = Con2PrimIdealGas::make_params(
+        make_eos_idealgas(2.0, 1e6, 1e6), rho_atmo, 1e-5, 100.0, 100.0,
+        1e-13, 200);
+    GRMHDPrimState out{};
+    GRMHDConsState cout{};
+    bool reset = false;
+    if (!Con2PrimIdealGas::recover_with_fallback(pk, c, Bcons, g, out, cout,
+                                                 reset) ||
+        reset)
+        out.rho = -1.0; // makes every comparison below fail loudly
+    return out;
 }
 
 static void check_true(const std::string &what, bool ok)
@@ -188,8 +208,9 @@ int main()
         run_case(p, flat_moving_B, seed, "seed_invalid");
     }
 
-    // (4b) dense and cold (eps ~ 0): clamped to eps = 0 like Kastaun,
-    // not a failure (review finding: Noble returned false here)
+    // (4b) dense and cold (eps ~ 0). Exact cons: Noble's own root, eps a
+    // round-off positive number. A tau deficit (u < 0): GRHydro's
+    // epsnegative path, the cold (eps = 0) solve, same answer as Kastaun.
     {
         const Case cold = flat("dense_cold", 1e-3, 0.0, 0.3, -0.1, 0.05, 1e-3,
                                -2e-3, 5e-4);
@@ -198,46 +219,69 @@ int main()
         GRMHDConsState cons{};
         Real Bcons[3];
         Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
-        for (const Real dtau : {0.0, -1e-9})
+        for (const Real dtau : {0.0, -1e-9, -1e-5})
         {
             GRMHDConsState c = cons;
             c.tau += dtau * c.dens;
             GRMHDPrimState out{};
             const std::string label =
-                std::string("dense_cold dtau=") + (dtau == 0.0 ? "0" : "-1e-9*D");
+                std::string("dense_cold dtau=") + std::to_string(dtau);
             const bool ok = Con2PrimNoble::recover(p, c, Bcons, g, truth, out);
             check_true(label + ": recover succeeds", ok);
             if (!ok)
                 continue;
-            check_close(label + " rho", out.rho, truth.rho, 1e-6);
-            // exact cons can give round-off eps > 0; a deficit gives 0
             check_true(label + " eps ~ 0", out.eps >= 0.0 && out.eps < 1e-12);
             check_true(label + " press ~ 0",
                        out.press >= 0.0 && out.press < 1e-15);
-            check_close(label + " velx", out.velx, truth.velx, 1e-6);
-            check_close(label + " vely", out.vely, truth.vely, 1e-6);
+            if (dtau == 0.0)
+            {
+                check_close(label + " rho", out.rho, truth.rho, 1e-6);
+                check_close(label + " velx", out.velx, truth.velx, 1e-6);
+                continue;
+            }
+            const GRMHDPrimState k = kastaun_answer(c, Bcons, g, 1e-10);
+            check_true(label + " eps == 0", out.eps == 0.0);
+            check_close(label + " rho = kastaun", out.rho, k.rho, 1e-9);
+            check_close(label + " velx = kastaun", out.velx, k.velx, 1e-9);
+            check_close(label + " vely = kastaun", out.vely, k.vely, 1e-9);
+            check_close(label + " velz = kastaun", out.velz, k.velz, 1e-9);
         }
     }
 
-    // (4c) star surface from a TOV run (Gamma = 2, rho_atmo = 1e-7):
-    // D just above the atmosphere, tau below the kinetic energy, so
-    // eps_raw ~ -1.8e-3. Kastaun clamps eps to 0; so must Noble.
+    // (4c) stellar-surface cells from TOV runs (Gamma = 2, rho_atmo =
+    // 1e-7, B = 0): tau below the kinetic energy. Noble's root has u < 0
+    // (48^3: eps_raw ~ -1.8e-3; 96^3: the enthalpy collapses, h ~ 0) ->
+    // cold solve -> Kastaun's answer.
     {
         GRMetricState g{};
         g.alpha = 1.0;
         g.gxx = g.gyy = g.gzz = 1.0;
-        const GRMHDConsState c{1.59439e-07, 1.04313e-10, 1.25244e-10,
-                               9.70083e-09, 2.02946e-12};
-        const Real Bz[3] = {0.0, 0.0, 0.0};
+        const Real B0[3] = {0.0, 0.0, 0.0};
         const Con2PrimNoble::Params ps =
             Con2PrimNoble::make_params(gamma_eos, 1e-7, 100.0);
-        GRMHDPrimState seed{};
-        GRMHDPrimState out{};
-        const bool ok = Con2PrimNoble::recover(ps, c, Bz, g, seed, out);
-        check_true("tov_surface: recover succeeds", ok);
-        check_true("tov_surface: eps == 0", ok && out.eps == 0.0);
-        check_true("tov_surface: rho close to D/W",
-                   ok && std::fabs(out.rho - 1.59143e-07) < 1e-3 * 1.59e-7);
+        const std::vector<std::pair<std::string, GRMHDConsState>> surf = {
+            {"tov_surface48",
+             {1.59439e-07, 1.04313e-10, 1.25244e-10, 9.70083e-09,
+              2.02946e-12}},
+            {"tov_surface96",
+             {2.169006e-07, -7.848472e-10, 1.544865e-08, -1.784789e-07,
+              1.465268e-09}},
+        };
+        for (const auto &[name, c] : surf)
+        {
+            GRMHDPrimState seed{1e-7, 0.0, 0.0, 0, 0, 0, 0, 0, 0};
+            GRMHDPrimState out{};
+            const bool ok = Con2PrimNoble::recover(ps, c, B0, g, seed, out);
+            check_true(name + ": recover succeeds", ok);
+            if (!ok)
+                continue;
+            const GRMHDPrimState k = kastaun_answer(c, B0, g, 1e-7);
+            check_true(name + ": eps == 0", out.eps == 0.0);
+            check_close(name + " rho = kastaun", out.rho, k.rho, 1e-9);
+            check_close(name + " velx = kastaun", out.velx, k.velx, 1e-9);
+            check_close(name + " vely = kastaun", out.vely, k.vely, 1e-9);
+            check_close(name + " velz = kastaun", out.velz, k.velz, 1e-9);
+        }
     }
 
     // (5) failures
@@ -254,10 +298,17 @@ int main()
         check_true("nan_input: recover returns false",
                    !Con2PrimNoble::recover(p, bad, Bcons, g, truth, out));
 
+        // |S| > tau + D: no solution with eps >= 0 exists for the energy
+        // equation; Noble's root has collapsed enthalpy (u < 0) and the
+        // cold solve (which does not use tau) gives Kastaun's answer.
         bad = cons;
         bad.sconx = 10.0 * (cons.tau + cons.dens);
-        check_true("unphysical: recover returns false",
-                   !Con2PrimNoble::recover(p, bad, Bcons, g, truth, out));
+        const bool ok = Con2PrimNoble::recover(p, bad, Bcons, g, truth, out);
+        check_true("superluminal_S: recover succeeds", ok);
+        const GRMHDPrimState k = kastaun_answer(bad, Bcons, g, 1e-10);
+        check_close("superluminal_S rho = kastaun", out.rho, k.rho, 1e-9);
+        check_close("superluminal_S velx = kastaun", out.velx, k.velx, 1e-9);
+        check_true("superluminal_S eps == 0", out.eps == 0.0);
     }
 
     // (6) below rho_atmo_cut: atmosphere directly

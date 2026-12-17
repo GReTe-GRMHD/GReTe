@@ -117,10 +117,12 @@ falls back to v = 0, eps = tau/dens if they are unusable.
 `kastaun` it is exactly `Con2PrimIdealGas::recover_with_fallback`. For `noble`
 it applies Kastaun's rules to the result: W > sqrt(1 + z_lim^2) fails at a
 dense point and is speed-limited (rho = d/w_lim, v scaled to v_lim) at low
-density; failures get the same low-density atmosphere fallback. Noble clamps
-a negative eps to 0 where GRHydro would retry with a polytrope, unless the
-enthalpy has collapsed (h = w/rho0 < 0.5, `H_MIN`), which is a spurious root
-(|S| > tau + D) and fails. `con2prim_acc` / `con2prim_max_iter` apply to kastaun only.
+density; failures get the same low-density atmosphere fallback. When Noble's
+root has rho0 <= 0 or u <= 0 (GRHydro's `epsnegative`, which also covers the
+spurious collapsed-enthalpy root), the point is recovered again with GRHydro's
+polytropic con2prim (`GRHydro_Con2PrimM_Polytype_pt`, `detail::poly`) at
+K = 0, i.e. cold matter with eps = press = 0. That is the same state
+Kastaun reaches by clamping eps. `con2prim_acc` / `con2prim_max_iter` apply to kastaun only.
 
 ---
 
