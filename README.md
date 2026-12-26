@@ -10,6 +10,13 @@
 of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn), it provides
 a matter module built on GRTeclyn's AMReX-native CCZ4 core.
 
+## Maintainers
+
+- Beyhan Karakaş ([@NRchist](https://github.com/NRchist))
+
+Please report bugs and questions through
+[GitHub issues](https://github.com/GReTe-GRMHD/GReTe/issues).
+
 ## Name
 
 **GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann)
@@ -212,12 +219,15 @@ parameter-only check:
 ./AlfvenWave3d.gnu.MPI.ex params.txt -- -check_params
 ```
 
-## Maintainers
+## Citation
 
-- Beyhan Karakaş ([@NRchist](https://github.com/NRchist))
+If you use GReTe, please cite the RAKI paper:
 
-Please report bugs and questions through
-[GitHub issues](https://github.com/rmatur/GReTe/issues).
+> R. Matur, B. Karakas, I. Hawke, N. Andersson, *RAKI: High-Order Alternative
+> Finite Differences for General Relativistic Magnetohydrodynamics* (2026),
+> [arXiv:2610.39792](https://arxiv.org/abs/2610.39792).
+
+Citation metadata is in [`CITATION.cff`](CITATION.cff).
 
 ## License
 
