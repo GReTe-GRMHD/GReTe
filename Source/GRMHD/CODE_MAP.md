@@ -82,29 +82,39 @@ the primitives are needed. No equations.
 
 ## Primitive recovery
 
-### `GRHydroCon2Prim.hpp` / `GRHydroCon2Prim.cpp`, `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`
-Conservative ↔ primitive conversion, in-house (no RePrimAnd dependency --
-see `planning/grete_reprimand_replacement_plan.md`). Implements the same
-Kastaun, Kalinani & Ohme (2021) 1D bracketed master-function algorithm
-RePrimAnd's own `con2prim_mhd` uses, transcribed from and cross-checked
-against RePrimAnd's `con2prim_imhd.cc` and AsterX's independent native
-port of the same algorithm. `Con2PrimIdealGas::recover`/`to_conserved`
-are plain, stateless `AMREX_GPU_HOST_DEVICE` functions -- `GRHydroCon2Prim`
-is a thin host-side wrapper around them for callers that want the
-class-based interface, not a heap-allocated object. `recover` finds the
-primitives from `(dens, scon, tau, B_cons)` via a bracketed root-find
-(no Newton seed needed, unlike RePrimAnd's own API shape -- see
-`Con2PrimIdealGas.hpp`); `to_conserved` does the inverse in closed form,
-reusing `SotonEMTensor.hpp`'s already-verified b^mu/W/v_i machinery so
-it stays in the same magnetized-fluid convention as the stress-energy
-tensor and the HLLE flux.
+### `GRHydroCon2Prim.hpp` / `GRHydroCon2Prim.cpp`, `PrimToCons.hpp`
+`PrimToCons::to_conserved` is the primitive -> conserved map, in closed
+form, reusing `SotonEMTensor.hpp`'s b^mu/W/v_i machinery so it stays in the
+same magnetized-fluid convention as the stress-energy tensor and the HLLE
+flux. `GRHydroCon2Prim` is a thin host-side wrapper for callers that want
+the class-based interface; device kernels take `engine_params()` once and
+call `Con2PrimDispatch::recover_with_fallback` directly.
 
-Most important expressions:
+Most important expressions (ideal gas):
 ```
-P = (Γ − 1) ρ ε                                     (EOSIdealGas::press)
-cs^2 = Γ P / (ρ h),  h = 1 + ε + P/ρ                 (EOSIdealGas::sound_speed_sqr)
-mu = 1/(h W)                    (Con2PrimIdealGas::detail::FRoot's root variable)
+P = (Γ − 1) ρ ε
+dens = sqrt(γ) W ρ
+scon_i = sqrt(γ) [ (ρ h + b²) W² v_i − α b^t b_i ]
+tau = sqrt(γ) [ (ρ h + b²) W² − (P + b²/2) − (α b^t)² ] − dens
 ```
+
+### `Con2PrimNoble.hpp`, `Con2PrimDispatch.hpp`, `Con2PrimMethodParam.hpp`
+The con2prim. `Con2PrimNoble` is the Noble et al. (2006) 2D
+Newton-Raphson for (W, v^2), ported from GRHydro's `GRHydro_Con2PrimM_ptold`
+with its helper names and constants (GPLv2+). It is seeded with the previous
+primitives (GRMHDRHS.cpp reads them from prim_mf before overwriting them) and
+falls back to v = 0, eps = tau/dens if they are unusable. When Noble's
+root has rho0 <= 0 or u <= 0 (GRHydro's `epsnegative`, which also covers the
+spurious collapsed-enthalpy root), the point is recovered again with GRHydro's
+polytropic con2prim (`GRHydro_Con2PrimM_Polytype_pt`, `detail::poly`) at
+K = 0, i.e. cold matter with eps = press = 0. Below `rho_atmo_cut =
+rho_atmo (1 + 1e-3)` Noble sets the atmosphere itself.
+`Con2PrimDispatch::recover_with_fallback` adds GReTe's rules: W >
+sqrt(1 + z_lim^2) fails at a dense point and is speed-limited (rho = d/w_lim,
+v scaled to v_lim, eps clamped to [0, max_eps]) at low density; a failure
+with dens / sqrt(γ) < rho_strict is reset to the atmosphere (`atmo_reset`,
+conserved state rewritten from it). `Con2PrimMethodParam.hpp` checks
+`grmhd.con2prim_method`: unset or `noble` runs, anything else aborts.
 
 ---
 
@@ -297,9 +307,8 @@ The top-level driver `GRMHD_ComputeRHS` that ties everything together.
 Called directly from `AlfvenWaveLevel::specific_eval_rhs`, *alongside* (not
 through) `CCZ4RHSWithMatter`. Four passes: (1) device: `B = background +
 curl(A)` into the primitive cache; (2) host: con2prim fills
-`rho/press/eps/vel` (still a host-side pass even though the engine itself
-is now GPU-capable -- see `Con2PrimIdealGas.hpp`'s header comment;
-converting this pass to a device kernel is a separate follow-up);
+`rho/press/eps/vel` (a host-side pass, although the con2prim engine
+itself is GPU-capable);
 (3) device: AFD+HLLE fluid sweep + geometric sources
 into `rhs`'s `dens/scon/tau`; (4) device: vector/scalar-potential RHS into
 `rhs`'s `Avec/Psi`. The `use_soton_afd` flag selects pass 3's fluid sweep

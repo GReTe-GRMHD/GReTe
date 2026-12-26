@@ -32,12 +32,12 @@ version of RAKI.
 We also looked directly at, and got help from, three further codes:
 
 - **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
-  dens, scon, tau`).
-- **AsterX**: the con2prim integration pattern, and an independent native
-  port of the Kastaun, Kalinani & Ohme (2021) con2prim algorithm that our
-  in-house engine was cross-checked against.
+  dens, scon, tau`), and the Noble et al. (2006) con2prim, which GReTe
+  uses (ported in `Source/GRMHD/Con2PrimNoble.hpp`, GPL v2 or later).
+- **AsterX**: the con2prim integration pattern.
 - **[WhiskyTHC](https://github.com/WhiskyTHCX)**: reconstruction and flux
-  formulation.
+  formulation, and the positivity-preserving limiter, of which GReTe uses a
+  GRMHD version (`Source/GRMHD/GRMHDPPLim.hpp`).
 
 ## Status
 
@@ -73,7 +73,7 @@ export GRTECLYN_HOME=/path/to/GRTeclyn
 export AMREX_HOME=/path/to/amrex
 ```
 
-RePrimAnd is **not** required: con2prim/prim2con are in-house (see
+No external con2prim library is needed (see
 [Design summary](#design-summary)).
 
 Then build any example the same way:
@@ -97,9 +97,9 @@ called directly by the example's `specific_eval_rhs` *alongside* (not
 through) `CCZ4RHSWithMatter`:
 
 1. **con2prim + `B = curl(Avec)`**: recovers `rho, press, eps, vel, Bvec`
-   from the conserved state (`dens, scon, tau`) via the in-house,
-   GPU-capable con2prim engine (`GRHydroCon2Prim.hpp`/`.cpp`,
-   `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`), into a primitives cache
+   from the conserved state (`dens, scon, tau`) via the GPU-capable
+   con2prim (`GRHydroCon2Prim.hpp`/`.cpp`, `Con2PrimDispatch.hpp`,
+   `Con2PrimNoble.hpp`), into a primitives cache
    that is *not* part of the evolved MoL state.
 2. **the fluid sweep**: a dimension-by-dimension (three independent 1-D
    passes, not operator-split) AFD-WENO AO(5,3) reconstruction + HLLE
@@ -163,14 +163,12 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
   combined with the Soton **HLLE Riemann solver**.
 - **Boundary conditions** use GRTeclyn's own `BoundaryConditions`/state-
   descriptor machinery.
-- **Con2prim/prim2con** are in-house (`GRHydroCon2Prim.hpp`/`.cpp`,
-  `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp`), no RePrimAnd dependency.
-  They implement the same Kastaun, Kalinani & Ohme (2021) algorithm
-  RePrimAnd itself uses, and are `AMREX_GPU_HOST_DEVICE`-callable
-  (RePrimAnd's own API was host-only). See
-  [`planning/grete_reprimand_replacement_plan.md`](planning/grete_reprimand_replacement_plan.md)
-  for the rationale, precedent (AsterX independently ported the same
-  algorithm natively), and validation.
+- **Con2prim** is the Noble et al. (2006) 2D (W, v^2) Newton solve,
+  ported from GRHydro (`Con2PrimNoble.hpp`), with GRHydro's cold
+  (K = 0 polytype) fallback when the solve gives eps < 0, and GReTe's
+  speed limit and atmosphere rules around it (`Con2PrimDispatch.hpp`).
+  **Prim2con** is `PrimToCons.hpp`. Both are `AMREX_GPU_HOST_DEVICE`;
+  `GRHydroCon2Prim.hpp`/`.cpp` is the host-side wrapper.
 - **The magnetic field** is recovered from `curl(Avec)`, differenced
   using the same AFD kernel rather than a plain central difference.
 
@@ -226,7 +224,11 @@ Citation metadata is in [`CITATION.cff`](CITATION.cff).
 Copyright (C) 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
 
 GReTe is released under the GNU General Public License, version 3 or later
-(see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md)). Some files ported from other codes keep their
-original licences (GPL v2 or later, LGPL v3, BSD 2-Clause); they are listed
-in [`THIRD_PARTY.md`](THIRD_PARTY.md). Executables built from the BNS
-example and `Tools/LoreneToAMReX` are covered by the GPL.
+(see [`LICENSE`](LICENSE)), with the additional terms in
+[`NOTICE.md`](NOTICE.md): the author names and notices must be preserved, and
+modified versions must be marked as such. Code from GRTeclyn and other
+projects keeps its original notices and licences; see
+[`THIRD_PARTY.md`](THIRD_PARTY.md).
+
+GReTe comes with no warranty. We do not guarantee that its results are
+correct; you use it at your own risk and are responsible for checking them.

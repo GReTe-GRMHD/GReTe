@@ -7,6 +7,7 @@
 #include "GRMHDPrimitiveOutput.hpp"
 
 #include "ComputeBFromA.hpp"
+#include "Con2PrimMethodParam.hpp"
 #include "GRHydroCon2Prim.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
@@ -36,9 +37,7 @@ GRHydroCon2Prim::Params output_con2prim_params()
     pp.get("con2prim_rho_atmo", params.rho_atmo);
     pp.get("con2prim_rho_strict", params.rho_strict);
     pp.get("con2prim_z_lim", params.z_lim);
-    pp.get("con2prim_b_lim", params.b_lim);
-    pp.get("con2prim_acc", params.acc);
-    pp.get("con2prim_max_iter", params.max_iter);
+    check_con2prim_method();
     return params;
 }
 

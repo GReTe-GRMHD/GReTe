@@ -4,18 +4,11 @@
  * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
  */
 
-// Does the in-house con2prim engine (Con2PrimIdealGas.hpp, via the
-// GRHydroCon2Prim wrapper) recover the Alfven-wave initial data exactly
-// at t = 0? Originally written against the RePrimAnd-backed
-// GRHydroCon2Prim (see planning/grete_reprimand_replacement_plan.md);
-// kept unchanged as the primary compatibility gate for the native
-// replacement, passing here with no edits to this file's tolerances is
-// strong evidence the swap didn't regress the regime GReTe actually
-// runs.
+// Does the con2prim (Noble, via the GRHydroCon2Prim wrapper) recover the
+// Alfven-wave initial data exactly at t = 0?
 //
 // Compiles with plain g++ against the minimal checked-in AMReX stand-ins
-// in Tests/GRMHD/stub_amrex/ (no built AMReX/GRTeclyn/RePrimAnd required),
-// possible now that GRHydroCon2Prim no longer links RePrimAnd.
+// in Tests/GRMHD/stub_amrex/ (no built AMReX/GRTeclyn required).
 // GRHydroCon2Prim.hpp's own `#include "GRMHDExternal.hpp"` still resolves
 // to the *real* Source/GRMHD/GRMHDExternal.hpp (a same-directory quoted
 // include always wins over anything on the -I path), which in turn
@@ -109,11 +102,7 @@ int main()
     params.rho_atmo    = 1.0e-10;
     params.rho_strict  = 1.0e-5;
     params.z_lim       = 100.0;
-    params.b_lim       = 100.0;
-    params.acc         = 1.0e-8;
-    params.max_iter    = 100;
 
-    const GRHydroCon2Prim c2p(params);
     const GRMetricState g = flat_metric();
 
     std::printf("v_A     = %.17g\n", std::sqrt(alfven_vA2()));
@@ -133,6 +122,7 @@ int main()
     const Real dx    = 6.283185307 / n_cell;
 
     int n_failed_recover = 0;
+    const GRHydroCon2Prim c2p(params);
     for (int i = 0; i < n_cell; ++i)
     {
         const Real x           = (i + 0.5) * dx;
@@ -163,7 +153,7 @@ int main()
         }
 
         const std::string at = " @i=" + std::to_string(i);
-        // acc = 1e-8, so demand a little looser than that.
+        // Noble's tolerance is 1e-10 on W; demand 1e-7.
         const Real tol = 1.0e-7;
         check_close("rho" + at, out.rho, p.rho, tol);
         check_close("press" + at, out.press, p.press, tol);
@@ -183,7 +173,8 @@ int main()
     }
     if (failures == 0)
     {
-        std::printf("\nRound-trip exact at all %d points.\n", n_cell);
+        std::printf("\nRound-trip exact at all %d points.\n",
+                    n_cell);
         return 0;
     }
     std::printf("\n%d check(s) FAILED.\n", failures);

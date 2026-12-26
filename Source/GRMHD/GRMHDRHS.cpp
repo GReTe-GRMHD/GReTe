@@ -7,7 +7,7 @@
 #include "GRMHDRHS.hpp"
 
 #include "ComputeBFromA.hpp"
-#include "Con2PrimIdealGas.hpp"
+#include "Con2PrimDispatch.hpp"
 #include "GRHydroPrimVariables.hpp"
 #include "GRMHDPPLim.hpp"
 #include "GRMHDFluxes.hpp"
@@ -475,25 +475,16 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                        << " max|B|=" << v[1] << "\n";
     }
 
-    // --- Pass 2 (device): con2prim, filling in prim_mf's
-    // rho/press/eps/vel from state_mf's dens/scon/tau and the B just
-    // computed. Now a real device kernel: Con2PrimIdealGas::recover
-    // (unlike the RePrimAnd-backed engine this replaced) is
-    // AMREX_GPU_HOST_DEVICE, so the plain-data Params are fetched ONCE
-    // here on the host and captured by value into the ParallelFor lambda
-    // below, calling the engine directly rather than through
-    // GRHydroCon2Prim's own (host-only) recover(); see
-    // planning/grete_reprimand_replacement_plan.md sec. 6/7. No seed is
-    // built/passed: the bracketed root-find this engine wraps needs
-    // none (see GRHydroCon2Prim.hpp). ---
-    const Con2PrimIdealGas::Params c2p_params = con2prim.engine_params();
+    // --- Pass 2 (device): con2prim, from state_mf's dens/scon/tau and the B
+    // of pass 1 to prim_mf's rho/press/eps/vel. The Params are read once on
+    // the host and captured by value. The previous primitives in prim_mf are
+    // the initial guess. ---
+    const Con2PrimDispatch::Params c2p_params = con2prim.engine_params();
 
-    // Counts, per call, genuine con2prim failures ([0]) and low-density
-    // failures reset to the atmosphere in the valid boxes ([1]); see
-    // Con2PrimIdealGas::recover_with_fallback. Same device-safe-counter
-    // pattern as the AFD drop counters: a device lambda cannot call
-    // amrex::Warning (host-only), so both are tallied atomically and
-    // reported once, after the loop, instead of per-point.
+    // Per call: con2prim failures ([0]) and low-density points reset to the
+    // atmosphere in the valid boxes ([1]), see
+    // Con2PrimDispatch::recover_with_fallback. Counted atomically on the
+    // device and reported once after the loop.
     auto *const con2prim_counts = static_cast<unsigned long long *>(
         amrex::The_Managed_Arena()->alloc(3 * sizeof(unsigned long long)));
     con2prim_counts[0] = 0;
@@ -551,11 +542,19 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                     floors &&
                     GRMHDPPLim::project_cons_admissible(cons_in, Bcons, g);
 
+                GRMHDPrimState seed{};
+                seed.rho   = prim(ix, iy, iz, p_rho);
+                seed.press = prim(ix, iy, iz, p_press);
+                seed.eps   = prim(ix, iy, iz, p_eps);
+                seed.velx  = prim(ix, iy, iz, p_velx);
+                seed.vely  = prim(ix, iy, iz, p_vely);
+                seed.velz  = prim(ix, iy, iz, p_velz);
+
                 GRMHDPrimState result{};
                 GRMHDConsState cons_atmo{};
                 bool atmo_reset = false;
-                const bool ok = Con2PrimIdealGas::recover_with_fallback(
-                    c2p_params, cons_in, Bcons, g, result, cons_atmo,
+                const bool ok = Con2PrimDispatch::recover_with_fallback(
+                    c2p_params, cons_in, Bcons, g, seed, result, cons_atmo,
                     atmo_reset);
                 const bool in_valid = valid_bx.contains(ix, iy, iz);
                 if (!ok)

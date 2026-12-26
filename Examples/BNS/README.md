@@ -106,6 +106,7 @@ stars start at x ≈ ±15.22 and have R_star ≈ 10.3.
 - **Reconstruction.** Use `grmhd.afd_force_minmod = 1`. With WENO(5,3)
   the stellar surfaces blow up within the first step for
   `rho_atmo <= 1e-9`. MINMOD runs down to `1e-13`.
+- **Con2prim.** Noble et al. (2006), ported from GRHydro (the only method).
 - **Atmosphere.** A con2prim failure below `con2prim_rho_strict` is
   reset to the atmosphere, with one summary line per call. A failure
   above it stops the run.

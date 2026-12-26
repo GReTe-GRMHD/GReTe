@@ -11,7 +11,7 @@ see the top-level README). GRHydro variable naming throughout (see
 **This code has not been compiled or run.** It was written directly from
 the design plan and cross-checked against GRTeclyn's existing source for
 API conventions (class shapes, naming, the `AMREX_GPU_DEVICE`/
-`CellData`/`Array4` idioms), but no GRTeclyn+AMReX+RePrimAnd build was
+`CellData`/`Array4` idioms), but no GRTeclyn+AMReX build was
 available to actually verify it compiles or produces correct results.
 Treat everything here as a structural first draft, not working code.
 
@@ -23,7 +23,8 @@ Treat everything here as a structural first draft, not working code.
 | `GRHydroPrimVariables.hpp` | Component indices for the derived-primitives cache (its own `amrex::MultiFab`, not part of the MoL state -- see the plan sec. 3). |
 | `GRHydroVars.hpp`, `GRHydroD1Vars.hpp`, `GRHydroD2Vars.hpp`, `GRHydroAdvecVars.hpp` | The `matter_t::Vars`/`D1Vars`/`D2Vars`/`AdvecVars` types `CCZ4RHSWithMatter` requires. The D1/D2/Advec ones are deliberately empty beyond their CCZ4 base classes -- see their own header comments for why. |
 | `GRMHDExternal.hpp`/`.cpp`, `SotonHLLE.hpp` | Soton GRMHD HLLE is implemented in GPU-callable form. The flux Jacobian and stress-energy projections remain `amrex::Abort()` stubs. |
-| `GRHydroCon2Prim.hpp`/`.cpp`, `Con2PrimIdealGas.hpp`, `EOSIdealGas.hpp` | In-house ideal-gas con2prim/prim2con, replacing the RePrimAnd-backed implementation this project used to link -- see `planning/grete_reprimand_replacement_plan.md`. Implements the same Kastaun, Kalinani & Ohme (2021) algorithm RePrimAnd itself uses, cross-checked directly against RePrimAnd's own numeric output and against AsterX's independent native port of the same algorithm. `Con2PrimIdealGas::recover`/`to_conserved` are `AMREX_GPU_HOST_DEVICE`; `GRHydroCon2Prim` is now a thin host-side wrapper around them, not a heap-allocated RePrimAnd object. |
+| `Con2PrimNoble.hpp`, `Con2PrimDispatch.hpp`, `Con2PrimMethodParam.hpp` | Con2prim: Noble et al. (2006) 2D, ported from GRHydro (GPLv2+, see `THIRD_PARTY.md`), with GRHydro's cold (K = 0 polytype) fallback. `Con2PrimDispatch::recover_with_fallback` adds the speed limit and the low-density atmosphere fallback. Noble uses the previous primitives as its initial guess. `grmhd.con2prim_method` may be left out or set to `noble`; any other value aborts. |
+| `GRHydroCon2Prim.hpp`/`.cpp`, `PrimToCons.hpp` | `PrimToCons::to_conserved` is the prim2con map (`AMREX_GPU_HOST_DEVICE`, built on `SotonEMTensor.hpp`). `GRHydroCon2Prim` is a thin host-side wrapper holding the user-facing parameters (`con2prim_gamma_ideal`, `rho_atmo`, `rho_strict`, `z_lim`). |
 | `GRMHDFluxes.hpp` | The dimension-by-dimension AFD+HLLE flux-divergence update for `dens,scon,tau`. |
 | `GRMHDSources.hpp` | The metric-derivative-free geometric source terms, ported from `planning/spritz_equations.md` sec. 3. |
 | `VectorPotentialRHS.hpp` | `Avec`/`Psi` RHS via AFD used purely as a derivative operator (no Riemann solver -- see the plan sec. 5). |
@@ -76,7 +77,7 @@ visibility:
   `state_and_flux`/`GRMHD_HLLE` now accept an explicit `cs2` for exactly
   that reason, but nothing supplies one yet -- so for any EOS other than a
   gamma law, the Riemann solver's wave speeds are inconsistent with the
-  EOS `GRHydroCon2Prim` recovers primitives with (`EOSIdealGas`). Wiring
+  EOS `GRHydroCon2Prim` recovers primitives with (ideal gas). Wiring
   the EOS's sound speed from the primitives cache through
   `GRMHDFluxes.hpp`/`SotonAFDFluid.hpp` into these calls is open work.
 - **`SotonHLLE.hpp`**: the thorn defines a pure-GRHD Banyuls wave-speed

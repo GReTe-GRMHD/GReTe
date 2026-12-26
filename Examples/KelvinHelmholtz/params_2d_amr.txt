@@ -35,14 +35,11 @@ kh_adiab_gamma  = 1.6666666666666667
 kh_Bx0 = 0.0
 grmhd.B_background = 0.0 0.0 0.0
 
-# ---- con2prim (RePrimAnd) ----
+# ---- con2prim ----
 con2prim_gamma_ideal = 1.6666666666666667
 con2prim_rho_atmo    = 1.0e-10
 con2prim_rho_strict  = 1.0e-5
 con2prim_z_lim       = 100.0
-con2prim_b_lim       = 100.0
-con2prim_acc         = 1.0e-8
-con2prim_max_iter    = 100
 
 # ---- generalized Lorenz gauge damping ----
 xi_damping = 1.5

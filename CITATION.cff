@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use GReTe, please cite the paper below."
+title: "GReTe"
+type: software
+license: GPL-3.0-or-later
+repository-code: "https://github.com/GReTe-GRMHD/GReTe"
+authors:
+  - family-names: Matur
+    given-names: Rahime
+  - family-names: Karakas
+    given-names: Beyhan
+  - family-names: Hawke
+    given-names: Ian
+preferred-citation:
+  type: article
+  title: "RAKI: High-Order Alternative Finite Differences for General Relativistic Magnetohydrodynamics"
+  authors:
+    - family-names: Matur
+      given-names: Rahime
+    - family-names: Karakas
+      given-names: Beyhan
+    - family-names: Hawke
+      given-names: Ian
+    - family-names: Andersson
+      given-names: Nils
+  year: 2026
+  journal: "arXiv e-prints"
+  url: "https://arxiv.org/abs/2610.39792"
+  identifiers:
+    - type: other
+      value: "arXiv:2610.39792"
