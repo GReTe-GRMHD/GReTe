@@ -86,7 +86,7 @@ def find_fextract():
     )
 
 
-def run_one(n, stop_time, nproc, dt_multiplier=None, method=None):
+def run_one(n, stop_time, nproc, dt_multiplier=None):
     outdir = os.path.join(HERE, f"conv{n}")
     if os.path.isdir(outdir):
         shutil.rmtree(outdir)
@@ -107,8 +107,6 @@ def run_one(n, stop_time, nproc, dt_multiplier=None, method=None):
         # leaving the spatial discretisation untouched, the way to expose
         # the spatial order underneath a time-error-dominated total.
         cmd.append(f"evolution.dt_multiplier={dt_multiplier!r}")
-    if method is not None:
-        cmd.append(f"grmhd.con2prim_method={method}")
     print(f"  running N={n} ...", flush=True)
     res = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
     if res.returncode != 0:
@@ -189,9 +187,6 @@ def main():
                          "sector, which by design uses no eq. (14) "
                          "correction; 'scon' measures the fluid sector "
                          "actually carried by AFD+HLLE")
-    ap.add_argument("--method", choices=["kastaun", "noble"], default=None,
-                    help="con2prim method (grmhd.con2prim_method); default: "
-                         "whatever params.txt says (kastaun if unset)")
     ap.add_argument("--skip-runs", action="store_true",
                     help="reuse existing conv<N>/ output")
     ap.add_argument("-o", "--output", default="alfven_convergence.png")
@@ -210,7 +205,7 @@ def main():
             if args.dt_scaling is not None:
                 base = args.dt_multiplier or 0.25
                 nu = base * (args.resolutions[0] / n) ** args.dt_scaling
-            run_one(n, args.stop_time, args.nproc, nu, args.method)
+            run_one(n, args.stop_time, args.nproc, nu)
         path = extract(n, fextract, args.var)
         ncell, time, l1, linf = alfven_error.errors(path, args.var)
         results.append((ncell, time, l1, linf))

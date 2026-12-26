@@ -94,7 +94,7 @@ make_params(Real gamma, Real rho_atmo, Real z_lim)
     Params p{};
     p.gamma        = gamma;
     p.rho_atmo     = rho_atmo;
-    p.rho_atmo_cut = rho_atmo * (1.0 + 1.0e-3); // as Con2PrimIdealGas
+    p.rho_atmo_cut = rho_atmo * (1.0 + 1.0e-3);
     p.w_lim        = std::sqrt(1.0 + z_lim * z_lim);
     return p;
 }
@@ -281,8 +281,7 @@ twod_newton_raphson(Real x[2], Real gammaeos, const LocGlob &lg)
 
 //! GRHydro_Con2PrimM_polytype_pt.c: con2prim for p = K rho^Gamma, used by
 //! GRHydro when the Noble solve gives eps < 0 (epsnegative). GReTe calls
-//! it with K = 0 (cold matter, p = eps = 0), the ideal-gas counterpart of
-//! Con2PrimIdealGas's eps clamp. Structure, constants and iteration as in
+//! it with K = 0 (cold matter, p = eps = 0). Structure, constants and iteration as in
 //! GRHydro; `sc` is K * D with D undensitized (GRHydro passes the
 //! densitized K * dens and undensitizes it for p but not for s100/s200;
 //! the two agree only for sqrt(gamma) = 1, and not at all when K = 0).

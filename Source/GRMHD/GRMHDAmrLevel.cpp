@@ -84,7 +84,7 @@ void GRMHDAmrLevel::ensure_aux_multifabs()
     {
         GRHydroCon2Prim::Params c2p_params =
             SimulationParameters::con2prim_params();
-        read_con2prim_method(c2p_params);
+        check_con2prim_method();
         m_con2prim = std::make_unique<GRHydroCon2Prim>(c2p_params);
     }
 }

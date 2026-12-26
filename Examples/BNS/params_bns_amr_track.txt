@@ -55,9 +55,6 @@ con2prim_gamma_ideal = 2.0
 con2prim_rho_atmo    = 1.0e-10
 con2prim_rho_strict  = 1.0e-5
 con2prim_z_lim       = 100.0
-con2prim_b_lim       = 100.0
-con2prim_acc         = 1.0e-8
-con2prim_max_iter    = 100
 
 # --- fluid scheme ---
 # AFD WENO-AO(5,3) blows up at the stellar surfaces for rho_atmo <= 1e-9

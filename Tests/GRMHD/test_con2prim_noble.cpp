@@ -6,15 +6,15 @@
 
 // Standalone checks for Source/GRMHD/Con2PrimNoble.hpp, the Noble et al.
 // (2006) 2D con2prim ported from GRHydro. Conserved states are built with
-// Con2PrimIdealGas::to_conserved, then recovered with Con2PrimNoble::recover
+// PrimToCons::to_conserved, then recovered with Con2PrimNoble::recover
 // and compared with the primitives they came from. No AMReX build needed:
 // compiled against Tests/GRMHD/stub_amrex/ (run_con2prim_noble_test.sh).
 
 #include <AMReX_REAL.H>
 
-#include "Con2PrimIdealGas.hpp"
 #include "Con2PrimNoble.hpp"
-#include "EOSIdealGas.hpp"
+#include "PrimToCons.hpp"
+#include "cold_mhd_reference.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -51,23 +51,26 @@ static void check_rel(const std::string &what, Real got, Real want)
     }
 }
 
-// Kastaun's recovery of the same state: the reference for Noble's cold
-// (eps = 0) fallback, which Kastaun reaches by clamping eps_raw < 0.
-static GRMHDPrimState kastaun_answer(const GRMHDConsState &c,
-                                     const Real Bcons[3],
-                                     const GRMetricState &g, Real rho_atmo)
+// Independent cold (eps = 0) solution of the same state: the reference
+// for Noble's cold (epsnegative) fallback. Flat metric only.
+static GRMHDPrimState cold_answer(const GRMHDConsState &c, const Real Bcons[3],
+                                  const GRMetricState &g)
 {
-    const Con2PrimIdealGas::Params pk = Con2PrimIdealGas::make_params(
-        make_eos_idealgas(2.0, 1e6, 1e6), rho_atmo, 1e-5, 100.0, 100.0,
-        1e-13, 200);
     GRMHDPrimState out{};
-    GRMHDConsState cout{};
-    bool reset = false;
-    if (!Con2PrimIdealGas::recover_with_fallback(pk, c, Bcons, g, out, cout,
-                                                 reset) ||
-        reset)
+    if (!cold_mhd_reference(c, Bcons, g, out))
         out.rho = -1.0; // makes every comparison below fail loudly
     return out;
+}
+
+// relative tol against the reference, absolute 1e-14 floor for zeros
+static void check_cold(const std::string &what, Real got, Real want, Real tol)
+{
+    if (!(std::fabs(got - want) <= std::fmax(tol * std::fabs(want), 1e-14)))
+    {
+        std::printf("  FAIL %-28s got %+.17g want %+.17g\n", what.c_str(), got,
+                    want);
+        ++failures;
+    }
 }
 
 static void check_true(const std::string &what, bool ok)
@@ -142,7 +145,7 @@ static void run_case(const Con2PrimNoble::Params &p, const Case &tc,
     const GRMHDPrimState truth = to_prim(tc, gamma_eos);
     GRMHDConsState cons{};
     Real Bcons[3];
-    Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+    PrimToCons::to_conserved(truth, g, cons, Bcons);
 
     GRMHDPrimState out{};
     const bool ok = Con2PrimNoble::recover(p, cons, Bcons, g, seed, out);
@@ -210,7 +213,8 @@ int main()
 
     // (4b) dense and cold (eps ~ 0). Exact cons: Noble's own root, eps a
     // round-off positive number. A tau deficit (u < 0): GRHydro's
-    // epsnegative path, the cold (eps = 0) solve, same answer as Kastaun.
+    // epsnegative path, the cold (eps = 0) solve: the independent cold
+    // solution.
     {
         const Case cold = flat("dense_cold", 1e-3, 0.0, 0.3, -0.1, 0.05, 1e-3,
                                -2e-3, 5e-4);
@@ -218,7 +222,7 @@ int main()
         const GRMHDPrimState truth = to_prim(cold, gamma_eos);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
         for (const Real dtau : {0.0, -1e-9, -1e-5})
         {
             GRMHDConsState c = cons;
@@ -239,19 +243,19 @@ int main()
                 check_close(label + " velx", out.velx, truth.velx, 1e-6);
                 continue;
             }
-            const GRMHDPrimState k = kastaun_answer(c, Bcons, g, 1e-10);
+            const GRMHDPrimState k = cold_answer(c, Bcons, g);
             check_true(label + " eps == 0", out.eps == 0.0);
-            check_close(label + " rho = kastaun", out.rho, k.rho, 1e-9);
-            check_close(label + " velx = kastaun", out.velx, k.velx, 1e-9);
-            check_close(label + " vely = kastaun", out.vely, k.vely, 1e-9);
-            check_close(label + " velz = kastaun", out.velz, k.velz, 1e-9);
+            check_cold(label + " rho = cold", out.rho, k.rho, 1e-10);
+            check_cold(label + " velx = cold", out.velx, k.velx, 1e-10);
+            check_cold(label + " vely = cold", out.vely, k.vely, 1e-10);
+            check_cold(label + " velz = cold", out.velz, k.velz, 1e-10);
         }
     }
 
     // (4c) stellar-surface cells from TOV runs (Gamma = 2, rho_atmo =
     // 1e-7, B = 0): tau below the kinetic energy. Noble's root has u < 0
     // (48^3: eps_raw ~ -1.8e-3; 96^3: the enthalpy collapses, h ~ 0) ->
-    // cold solve -> Kastaun's answer.
+    // cold solve -> the independent cold solution.
     {
         GRMetricState g{};
         g.alpha = 1.0;
@@ -275,12 +279,12 @@ int main()
             check_true(name + ": recover succeeds", ok);
             if (!ok)
                 continue;
-            const GRMHDPrimState k = kastaun_answer(c, B0, g, 1e-7);
+            const GRMHDPrimState k = cold_answer(c, B0, g);
             check_true(name + ": eps == 0", out.eps == 0.0);
-            check_close(name + " rho = kastaun", out.rho, k.rho, 1e-9);
-            check_close(name + " velx = kastaun", out.velx, k.velx, 1e-9);
-            check_close(name + " vely = kastaun", out.vely, k.vely, 1e-9);
-            check_close(name + " velz = kastaun", out.velz, k.velz, 1e-9);
+            check_cold(name + " rho = cold", out.rho, k.rho, 1e-10);
+            check_cold(name + " velx = cold", out.velx, k.velx, 1e-10);
+            check_cold(name + " vely = cold", out.vely, k.vely, 1e-10);
+            check_cold(name + " velz = cold", out.velz, k.velz, 1e-10);
         }
     }
 
@@ -290,7 +294,7 @@ int main()
         const GRMHDPrimState truth = to_prim(flat_static, gamma_eos);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
         GRMHDPrimState out{};
 
         GRMHDConsState bad = cons;
@@ -300,14 +304,14 @@ int main()
 
         // |S| > tau + D: no solution with eps >= 0 exists for the energy
         // equation; Noble's root has collapsed enthalpy (u < 0) and the
-        // cold solve (which does not use tau) gives Kastaun's answer.
+        // cold solve (which does not use tau) gives the independent cold solution.
         bad = cons;
         bad.sconx = 10.0 * (cons.tau + cons.dens);
         const bool ok = Con2PrimNoble::recover(p, bad, Bcons, g, truth, out);
         check_true("superluminal_S: recover succeeds", ok);
-        const GRMHDPrimState k = kastaun_answer(bad, Bcons, g, 1e-10);
-        check_close("superluminal_S rho = kastaun", out.rho, k.rho, 1e-9);
-        check_close("superluminal_S velx = kastaun", out.velx, k.velx, 1e-9);
+        const GRMHDPrimState k = cold_answer(bad, Bcons, g);
+        check_cold("superluminal_S rho = cold", out.rho, k.rho, 1e-10);
+        check_cold("superluminal_S velx = cold", out.velx, k.velx, 1e-10);
         check_true("superluminal_S eps == 0", out.eps == 0.0);
     }
 
@@ -317,7 +321,7 @@ int main()
         const GRMetricState g = to_metric(tc);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(to_prim(tc, gamma_eos), g, cons, Bcons);
+        PrimToCons::to_conserved(to_prim(tc, gamma_eos), g, cons, Bcons);
         GRMHDPrimState out{};
         const bool ok =
             Con2PrimNoble::recover(p, cons, Bcons, g, to_prim(tc, gamma_eos), out);

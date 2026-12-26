@@ -22,7 +22,8 @@ the GPL. Since `Con2PrimNoble.hpp` is part of the core (`Source/GRMHD`),
 this applies to every GReTe executable, not only to the BNS example
 (`Examples/BNS`, `Tools/LoreneToAMReX`). The converter also links LORENE itself
 ([lorene.obspm.fr](https://lorene.obspm.fr/)), which is licensed under
-the GPL (version 2 or later).
+the GPL (version 2 or later). The full text of the GPL version 2 is in
+`LICENSES/GPL-2.0.txt`.
 
 ## Our own earlier code
 

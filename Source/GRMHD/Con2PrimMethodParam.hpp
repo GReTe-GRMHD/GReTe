@@ -10,24 +10,25 @@
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
 
-#include "Con2PrimDispatch.hpp"
-#include "GRHydroCon2Prim.hpp"
-
 #include <string>
 
-//! Host only. Reads `grmhd.con2prim_method` (kastaun | noble) into
-//! `params.method`; leaves the default (kastaun) if the parameter is not
-//! set, and aborts on any other value.
-inline void read_con2prim_method(GRHydroCon2Prim::Params &params)
+//! Host only. GReTe has one con2prim method, Noble et al. (2006)
+//! (Con2PrimNoble.hpp). `grmhd.con2prim_method` may still be given as
+//! `noble`; any other value aborts.
+inline void check_con2prim_method()
 {
     std::string name;
     if (!amrex::ParmParse("grmhd").query("con2prim_method", name))
         return;
-    if (!Con2PrimDispatch::method_from_string(name, params.method))
+    if (name == "noble")
+        return;
+    if (name == "kastaun")
     {
-        amrex::Abort("grmhd.con2prim_method = '" + name +
-                     "': expected 'kastaun' or 'noble'");
+        amrex::Abort("grmhd.con2prim_method = 'kastaun': the Kastaun "
+                     "con2prim has been removed; use 'noble' (the only "
+                     "method) or drop the parameter");
     }
+    amrex::Abort("grmhd.con2prim_method = '" + name + "': expected 'noble'");
 }
 
 #endif /* CON2PRIMMETHODPARAM_HPP_ */

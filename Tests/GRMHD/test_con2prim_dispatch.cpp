@@ -4,16 +4,16 @@
  * Please refer to LICENSE and NOTICE.md in GReTe's root directory.
  */
 
-// Standalone checks for Source/GRMHD/Con2PrimDispatch.hpp: method
-// selection (kastaun | noble), the shared atmosphere fallback, and
-// agreement between the two methods. Compiled against
+// Standalone checks for Source/GRMHD/Con2PrimDispatch.hpp: parameters,
+// recovery of exact states, the cold path, the speed limiter and the
+// atmosphere fallback. Compiled against
 // Tests/GRMHD/stub_amrex/ (run_con2prim_dispatch_test.sh).
 
 #include <AMReX_REAL.H>
 
 #include "Con2PrimDispatch.hpp"
-#include "Con2PrimIdealGas.hpp"
-#include "EOSIdealGas.hpp"
+#include "PrimToCons.hpp"
+#include "cold_mhd_reference.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -37,7 +37,7 @@ static void check_true(const std::string &what, bool ok)
 static void check_rel(const std::string &what, Real got, Real want)
 {
     // relative 1e-8, with an absolute floor of 1e-12 for values that are
-    // zero up to round-off (the two methods' round-off differs)
+    // zero up to round-off
     const bool ok = std::fabs(got - want) <= std::fmax(1e-8 * std::fabs(want), 1e-12);
     if (!ok)
     {
@@ -86,16 +86,9 @@ static GRMHDPrimState prim(Real rho, Real eps, Real vx, Real vy, Real vz,
                           Bx,  By,                             Bz};
 }
 
-static Con2PrimDispatch::Params make(Con2PrimMethod m, Real z_lim)
+static Con2PrimDispatch::Params make(Real z_lim)
 {
-    const EOSIdealGas eos = make_eos_idealgas(gamma_eos, 1e6, 1e6);
-    Con2PrimDispatch::Params p{};
-    p.method     = m;
-    p.kastaun    = Con2PrimIdealGas::make_params(eos, 1e-10, 1e-5, z_lim, 100.0,
-                                                 1e-10, 200);
-    p.noble      = Con2PrimNoble::make_params(gamma_eos, 1e-10, z_lim);
-    p.rho_strict = 1e-5;
-    return p;
+    return Con2PrimDispatch::make_params(gamma_eos, 1e-10, 1e-5, z_lim);
 }
 
 int main()
@@ -125,68 +118,63 @@ int main()
         {"fast", prim(1e-3, 0.1, 0.95, 0, 0, 0, 0, 0), flat_metric()},
     };
 
-    const Con2PrimDispatch::Params pk = make(Con2PrimMethod::Kastaun, 100.0);
-    const Con2PrimDispatch::Params pn = make(Con2PrimMethod::Noble, 100.0);
+    const Con2PrimDispatch::Params pn = make(100.0);
 
+    // make_params
+    check_true("make_params w_lim", pn.noble.w_lim == std::sqrt(1.0 + 1e4));
+    check_true("make_params v_lim", pn.v_lim == 100.0 / pn.noble.w_lim);
+    check_true("make_params rho_strict", pn.rho_strict == 1e-5);
+    check_true("make_params max_eps Gamma=2", pn.max_eps == 1e6);
+    check_true("make_params max_eps Gamma=3",
+               Con2PrimDispatch::make_params(3.0, 1e-10, 1e-5, 100.0).max_eps ==
+                   1.0 / 3.0);
+
+    // exact states: recovered to the primitives they came from
     for (const Case &tc : cases)
     {
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(tc.prim, tc.g, cons, Bcons);
+        PrimToCons::to_conserved(tc.prim, tc.g, cons, Bcons);
 
-        // kastaun_identical: bit-for-bit the engine's own fallback call
-        GRMHDPrimState ref{}, got{};
-        GRMHDConsState ref_c{}, got_c{};
-        bool ref_r = false, got_r = true;
-        const bool ref_ok = Con2PrimIdealGas::recover_with_fallback(
-            pk.kastaun, cons, Bcons, tc.g, ref, ref_c, ref_r);
-        const bool got_ok = Con2PrimDispatch::recover_with_fallback(
-            pk, cons, Bcons, tc.g, tc.prim, got, got_c, got_r);
-        check_true(tc.name + ": kastaun_identical ok", ref_ok == got_ok);
-        check_true(tc.name + ": kastaun_identical reset", ref_r == got_r);
-        check_true(tc.name + ": kastaun_identical prim",
-                   same_bits(&ref, &got, sizeof(ref)));
-        check_true(tc.name + ": kastaun_identical cons",
-                   same_bits(&ref_c, &got_c, sizeof(ref_c)));
-
-        // methods_agree
-        GRMHDPrimState nob{};
-        GRMHDConsState nob_c{};
-        bool nob_r = true;
-        const bool nob_ok = Con2PrimDispatch::recover_with_fallback(
-            pn, cons, Bcons, tc.g, tc.prim, nob, nob_c, nob_r);
-        check_true(tc.name + ": noble ok", nob_ok && !nob_r);
-        check_rel(tc.name + " agree rho", nob.rho, got.rho);
-        check_rel(tc.name + " agree eps", nob.eps, got.eps);
-        check_rel(tc.name + " agree velx", nob.velx, got.velx);
-        check_rel(tc.name + " agree vely", nob.vely, got.vely);
-        check_rel(tc.name + " agree velz", nob.velz, got.velz);
+        GRMHDPrimState got{};
+        GRMHDConsState got_c{};
+        bool got_r = true;
+        const bool ok = Con2PrimDispatch::recover_with_fallback(
+            pn, cons, Bcons, tc.g, tc.prim, got, got_c, got_r);
+        check_true(tc.name + ": ok, no reset", ok && !got_r);
+        check_rel(tc.name + " rho", got.rho, tc.prim.rho);
+        check_rel(tc.name + " eps", got.eps, tc.prim.eps);
+        check_rel(tc.name + " press", got.press, tc.prim.press);
+        check_rel(tc.name + " velx", got.velx, tc.prim.velx);
+        check_rel(tc.name + " vely", got.vely, tc.prim.vely);
+        check_rel(tc.name + " velz", got.velz, tc.prim.velz);
+        check_true(tc.name + ": cons_out = cons",
+                   same_bits(&got_c, &cons, sizeof(cons)));
     }
 
-    // noble_superluminal_S: |S| = 10 (tau + D). Kastaun clamps eps and
-    // succeeds; Noble's cold (epsnegative) solve must give the same.
+    // superluminal_S: |S| = 10 (tau + D). No eps >= 0 solution; Noble's
+    // cold (epsnegative) solve gives the independent cold solution.
     for (const Real rho : {1e-8, 1e-3})
     {
         const GRMetricState g = flat_metric();
         const GRMHDPrimState truth = prim(rho, 0.1, 0, 0, 0, 0, 0, 0);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
         cons.sconx = 10.0 * (cons.tau + cons.dens);
 
-        GRMHDPrimState ko{}, no{};
-        GRMHDConsState kc{}, nc{};
-        bool kr = true, nr = true;
-        const bool kok = Con2PrimDispatch::recover_with_fallback(
-            pk, cons, Bcons, g, truth, ko, kc, kr);
+        GRMHDPrimState no{}, ref{};
+        GRMHDConsState nc{};
+        bool nr = true;
         const bool nok = Con2PrimDispatch::recover_with_fallback(
             pn, cons, Bcons, g, truth, no, nc, nr);
+        check_true("superluminal_S: reference",
+                   cold_mhd_reference(cons, Bcons, g, ref));
         const std::string at = " rho=" + std::to_string(rho);
-        check_true("noble_superluminal_S: kastaun ok" + at, kok && !kr);
-        check_true("noble_superluminal_S: noble ok" + at, nok && !nr);
-        check_tol("noble_superluminal_S rho" + at, no.rho, ko.rho, 1e-8);
-        check_tol("noble_superluminal_S velx" + at, no.velx, ko.velx, 1e-8);
-        check_true("noble_superluminal_S eps" + at, no.eps == ko.eps);
+        check_true("superluminal_S: ok" + at, nok && !nr);
+        check_tol("superluminal_S rho" + at, no.rho, ref.rho, 1e-10);
+        check_tol("superluminal_S velx" + at, no.velx, ref.velx, 1e-10);
+        check_true("superluminal_S eps" + at, no.eps == 0.0);
     }
 
     // atmosphere_fallback: the low-density reset / dense failure rule
@@ -196,7 +184,7 @@ int main()
         const GRMHDPrimState truth = prim(rho, 0.1, 0.2, 0, 0, 1e-4, 0, 0);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
         GRMHDPrimState out{};
         GRMHDConsState cout{};
         bool reset = false;
@@ -212,7 +200,7 @@ int main()
             check_true("atmosphere_fallback low: B kept", out.Bx == 1e-4);
             GRMHDConsState want{};
             Real Bw[3];
-            Con2PrimIdealGas::to_conserved(out, g, want, Bw);
+            PrimToCons::to_conserved(out, g, want, Bw);
             check_true("atmosphere_fallback low: cons_out",
                        same_bits(&want, &cout, sizeof(want)));
         }
@@ -223,64 +211,46 @@ int main()
         }
     }
 
-    // noble_too_fast (Review Focus 4): W ~ 3.2 > w_lim = sqrt(2)
+    // too_fast: W ~ 3.2 > w_lim = sqrt(2)
     {
-        const Con2PrimDispatch::Params pslow = make(Con2PrimMethod::Noble, 1.0);
+        const Con2PrimDispatch::Params pslow = make(1.0);
         const GRMetricState g = flat_metric();
         const GRMHDPrimState truth = prim(1e-3, 0.1, 0.95, 0, 0, 0, 0, 0);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
         GRMHDPrimState out{};
         GRMHDConsState cout{};
         bool reset = false;
-        check_true("noble_too_fast: returns false",
+        check_true("too_fast: returns false",
                    !Con2PrimDispatch::recover_with_fallback(
                        pslow, cons, Bcons, g, truth, out, cout, reset));
     }
 
-    // noble_fast_low_density: W > w_lim at low density is speed-limited
-    // exactly like Kastaun (rho = d/w_lim, v scaled to v_lim), not reset
-    // to the atmosphere (review finding)
+    // fast_low_density: W > w_lim at low density is speed-limited
+    // (rho = d/w_lim, v scaled to v_lim, eps kept, press = (Gamma-1) rho eps),
+    // not reset to the atmosphere
     {
-        const Con2PrimDispatch::Params ks = make(Con2PrimMethod::Kastaun, 1.0);
-        const Con2PrimDispatch::Params ns = make(Con2PrimMethod::Noble, 1.0);
+        const Con2PrimDispatch::Params ns = make(1.0);
         const GRMetricState g = flat_metric();
         const GRMHDPrimState truth = prim(1e-7, 0.1, 0.95, 0.1, 0, 1e-5, 0, 0);
         GRMHDConsState cons{};
         Real Bcons[3];
-        Con2PrimIdealGas::to_conserved(truth, g, cons, Bcons);
-        GRMHDPrimState ko{}, no{};
-        GRMHDConsState kc{}, nc{};
-        bool kr = true, nr = true;
-        const bool kok = Con2PrimDispatch::recover_with_fallback(
-            ks, cons, Bcons, g, truth, ko, kc, kr);
+        PrimToCons::to_conserved(truth, g, cons, Bcons);
+        GRMHDPrimState no{};
+        GRMHDConsState nc{};
+        bool nr = true;
         const bool nok = Con2PrimDispatch::recover_with_fallback(
             ns, cons, Bcons, g, truth, no, nc, nr);
-        check_true("noble_fast_low_density: kastaun ok, no reset", kok && !kr);
-        check_true("noble_fast_low_density: noble ok, no reset", nok && !nr);
-        check_rel("noble_fast_low_density rho", no.rho, ko.rho);
-        check_rel("noble_fast_low_density eps", no.eps, ko.eps);
-        check_rel("noble_fast_low_density press", no.press, ko.press);
-        check_rel("noble_fast_low_density velx", no.velx, ko.velx);
-        check_rel("noble_fast_low_density vely", no.vely, ko.vely);
-    }
-
-    // parse
-    {
-        Con2PrimMethod m = Con2PrimMethod::Noble;
-        check_true("parse kastaun", Con2PrimDispatch::method_from_string(
-                                        "kastaun", m) &&
-                                        m == Con2PrimMethod::Kastaun);
-        check_true("parse noble",
-                   Con2PrimDispatch::method_from_string("noble", m) &&
-                       m == Con2PrimMethod::Noble);
-        check_true("parse Noble rejected",
-                   !Con2PrimDispatch::method_from_string("Noble", m));
-        check_true("parse empty rejected",
-                   !Con2PrimDispatch::method_from_string("", m));
-        check_true("parse foo rejected",
-                   !Con2PrimDispatch::method_from_string("foo", m));
+        const Real v     = std::sqrt(0.95 * 0.95 + 0.1 * 0.1);
+        const Real scale = ns.v_lim / v;
+        check_true("fast_low_density: ok, no reset", nok && !nr);
+        check_rel("fast_low_density rho", no.rho, cons.dens / ns.noble.w_lim);
+        check_rel("fast_low_density eps", no.eps, 0.1);
+        check_rel("fast_low_density press", no.press,
+                  (gamma_eos - 1.0) * no.rho * 0.1);
+        check_rel("fast_low_density velx", no.velx, 0.95 * scale);
+        check_rel("fast_low_density vely", no.vely, 0.1 * scale);
     }
 
     if (failures == 0)

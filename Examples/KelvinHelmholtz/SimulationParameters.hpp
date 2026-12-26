@@ -56,9 +56,6 @@ class SimulationParameters
         pp.queryAdd("con2prim_rho_atmo", con2prim_params.rho_atmo);
         pp.queryAdd("con2prim_rho_strict", con2prim_params.rho_strict);
         pp.queryAdd("con2prim_z_lim", con2prim_params.z_lim);
-        pp.queryAdd("con2prim_b_lim", con2prim_params.b_lim);
-        pp.queryAdd("con2prim_acc", con2prim_params.acc);
-        pp.queryAdd("con2prim_max_iter", con2prim_params.max_iter);
 
         amrex::Real xi_damping = 1.5;
         pp.queryAdd("xi_damping", xi_damping);
@@ -94,9 +91,6 @@ class SimulationParameters
         pp.get("con2prim_rho_atmo", params.rho_atmo);
         pp.get("con2prim_rho_strict", params.rho_strict);
         pp.get("con2prim_z_lim", params.z_lim);
-        pp.get("con2prim_b_lim", params.b_lim);
-        pp.get("con2prim_acc", params.acc);
-        pp.get("con2prim_max_iter", params.max_iter);
         return params;
     }
 

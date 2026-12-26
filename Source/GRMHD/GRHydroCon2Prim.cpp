@@ -7,29 +7,7 @@
 #include "GRHydroCon2Prim.hpp"
 
 #include "Con2PrimDispatch.hpp"
-#include "Con2PrimIdealGas.hpp"
-#include "Con2PrimNoble.hpp"
-#include "EOSIdealGas.hpp"
-
-namespace
-{
-Con2PrimDispatch::Params
-to_engine_params(const GRHydroCon2Prim::Params &params)
-{
-    const EOSIdealGas eos = make_eos_idealgas(
-        params.gamma_ideal, /*max_eps=*/1e6, /*max_rho=*/1e6);
-    Con2PrimDispatch::Params p{};
-    p.method  = params.method;
-    p.kastaun = Con2PrimIdealGas::make_params(eos, params.rho_atmo,
-                                              params.rho_strict, params.z_lim,
-                                              params.b_lim, params.acc,
-                                              params.max_iter);
-    p.noble   = Con2PrimNoble::make_params(params.gamma_ideal,
-                                           params.rho_atmo, params.z_lim);
-    p.rho_strict = params.rho_strict;
-    return p;
-}
-} // namespace
+#include "PrimToCons.hpp"
 
 GRHydroCon2Prim::GRHydroCon2Prim(const Params &params) : m_params(params) {}
 
@@ -58,10 +36,12 @@ void GRHydroCon2Prim::to_conserved(const GRMHDPrimState &prim,
                                    GRMHDConsState &cons_out,
                                    amrex::Real Bcons_out[3]) const
 {
-    Con2PrimIdealGas::to_conserved(prim, metric, cons_out, Bcons_out);
+    PrimToCons::to_conserved(prim, metric, cons_out, Bcons_out);
 }
 
 Con2PrimDispatch::Params GRHydroCon2Prim::engine_params() const
 {
-    return to_engine_params(m_params);
+    return Con2PrimDispatch::make_params(m_params.gamma_ideal,
+                                         m_params.rho_atmo,
+                                         m_params.rho_strict, m_params.z_lim);
 }

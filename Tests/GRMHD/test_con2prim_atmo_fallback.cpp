@@ -12,7 +12,13 @@
 // The low-density case is a real cell from a BNS run (rho_atmo = 1e-13):
 // one or two cells outside a stellar surface, the surface pressure pushes
 // momentum into the atmosphere but no energy, giving |S| >> tau + D, for
-// which there is no physical solution.
+// which there is no physical solution with eps >= 0. Noble's cold
+// (epsnegative) solve gives rho = D/W <= rho_atmo_cut there, so Noble
+// itself sets the atmosphere primitives and succeeds: no failure, hence
+// no atmo_reset, and the conserved state is passed through unchanged.
+// The dispatch-level reset (atmo_reset, cons_out from the atmosphere) is
+// exercised by an input Noble cannot solve at all: tau below the
+// magnetic energy.
 //
 // Build and run:  Tests/GRMHD/run_con2prim_atmo_fallback_test.sh
 
@@ -40,9 +46,6 @@ static GRHydroCon2Prim::Params bns_params()
     p.rho_atmo    = 1e-13;
     p.rho_strict  = 1e-5;
     p.z_lim       = 100.0;
-    p.b_lim       = 100.0;
-    p.acc         = 1e-8;
-    p.max_iter    = 100;
     return p;
 }
 
@@ -62,7 +65,7 @@ static Real sqrt_det(const GRMetricState &g)
     return std::sqrt(g.gxx * g.gyy * g.gzz);
 }
 
-static void test_low_density_failure_resets_to_atmosphere()
+static void test_low_density_unphysical_cell_is_atmosphere()
 {
     const GRHydroCon2Prim c2p(bns_params());
     const GRMetricState g = bns_metric();
@@ -74,6 +77,31 @@ static void test_low_density_failure_resets_to_atmosphere()
     cons.sconz = 1.213e-16;
     cons.tau   = 1.738e-24;
     const Real Bcons[3] = {0.0, 0.0, 0.0};
+
+    GRMHDPrimState seed{};
+    seed.rho = 1e-13;
+    GRMHDPrimState out{};
+    GRMHDConsState cons_out{};
+    bool reset = true;
+    const bool ok = c2p.recover(cons, Bcons, g, seed, out, &cons_out, &reset);
+
+    check(ok && !reset, "BNS cell: recovered (Noble's own atmosphere)");
+    check(out.rho == 1e-13 && out.velx == 0.0 && out.vely == 0.0 &&
+              out.velz == 0.0 && out.eps == 0.0 && out.press == 0.0,
+          "BNS cell: primitives are the atmosphere (rho_atmo, v = 0)");
+}
+
+static void test_low_density_failure_resets_to_atmosphere()
+{
+    const GRHydroCon2Prim c2p(bns_params());
+    const GRMetricState g = bns_metric();
+
+    // tau = 1e-12 < B^2/2 ~ 5e-9: no state with p >= 0, Noble fails.
+    GRMHDConsState cons{};
+    cons.dens  = 2.1e-9;
+    cons.sconx = 1e-12;
+    cons.tau   = 1e-12;
+    const Real Bcons[3] = {1e-4, 0.0, 0.0};
 
     GRMHDPrimState seed{};
     seed.rho = 1e-13;
@@ -162,6 +190,7 @@ static void test_regular_point_unchanged()
 
 int main()
 {
+    test_low_density_unphysical_cell_is_atmosphere();
     test_low_density_failure_resets_to_atmosphere();
     test_dense_failure_still_fails();
     test_nonfinite_input_still_fails();

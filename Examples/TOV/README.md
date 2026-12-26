@@ -45,47 +45,38 @@ approximated.
 
 ## What it tests
 
-- A real curved (non-flat, non-BNS-external) initial-data generator,
-  entirely internal to GReTe (no LORENE, no external con2prim library --
-  see `planning/grete_reprimand_replacement_plan.md`).
-- con2prim/atmosphere at a genuine stellar surface and in a real vacuum
-  exterior -- `Examples/BNS/params.txt` flagged this as never
-  stress-tested; this is the first example that does.
-- The fixed-spacetime path with the metric NOT Minkowski (unlike
-  AlfvenWave/Balsara/OT vortex, all special-relativistic): `extract_adm_metric`
-  now really extracts a nontrivial, spatially-varying `chi(r)`/`lapse(r)`.
+- A curved-spacetime initial-data generator implemented entirely in
+  GReTe (no LORENE, no external con2prim library).
+- con2prim and the atmosphere treatment at a stellar surface and in a
+  vacuum exterior.
+- The fixed-spacetime path on a non-Minkowski metric (AlfvenWave,
+  Balsara and OT vortex are all special-relativistic):
+  `extract_adm_metric` extracts a spatially varying `chi(r)` and
+  `lapse(r)`.
 
-## Built and run for real (no shortcuts)
+## Expected behaviour
 
-`TOV3d.gnu.MPI.ex params.txt` was actually compiled and executed to
-`evolution.stop_time = 5.0` (24 steps) at the `48^3` resolution above.
-First attempt used `tov_rho_atmo = con2prim_rho_atmo = 1e-13`/`1e-11`
-(mismatched, and an 8-order-of-magnitude density contrast from centre
-to atmosphere resolved over only ~1-2 cells at this coarse resolution
-near the steep TOV surface) -- this genuinely failed: repeated
-`con2prim` recovery failures and eventually a NaN abort in
-`GRAmrLevel::post_timestep`. Exactly the risk
-`Examples/BNS/params.txt` flagged ("con2prim has not been asked to
-recover a state anywhere near a real stellar surface"). Fixed by
-matching `tov_rho_atmo = con2prim_rho_atmo = 1e-7` (params.txt has the
-full story) -- a milder, still-unphysically-high-but-workable
-contrast at this resolution. With that fix: zero `con2prim`/NaN/Inf
-warnings over 30+ steps, and comparing `fextrema` on `plt00000` vs the
-final `plt00024`: `chi`/`lapse` extrema are IDENTICAL bit-for-bit
-(`fixed_spacetime = 1` holding exactly, as it should), and `dens`'s
-maximum only drifts ~6.6% (`0.0035958 -> 0.0033574`) as the
-Cartesian-grid-interpolated initial data relaxes slightly on this
-coarse mesh -- no collapse, no explosion, the star sits in place.
+Run to `evolution.stop_time = 5.0` (24 steps) at the `48^3` resolution
+above, `TOV3d.gnu.MPI.ex params.txt` gives no `con2prim`, NaN or Inf
+warnings. Comparing `fextrema` on `plt00000` and the final `plt00024`,
+the `chi` and `lapse` extrema are bit-for-bit identical, as they must be
+with `fixed_spacetime = 1`, and the maximum of `dens` drifts by about
+6.6% (`0.0035958 -> 0.0033574`) as the Cartesian-grid-interpolated
+initial data relaxes on this coarse mesh. The star stays in place.
 
-## What it does NOT test (yet)
+The atmosphere floor must satisfy `tov_rho_atmo = con2prim_rho_atmo`.
+At this resolution `1e-7` works. Lower floors such as `1e-11` or
+`1e-13` put an 8-order-of-magnitude density contrast across only 1-2
+cells at the surface, which leads to con2prim recovery failures and a
+NaN abort in `GRAmrLevel::post_timestep` (see `params.txt`).
 
-Spacetime is fixed (`fixed_spacetime = 1`): the star sits on its own
-exact background rather than being asked to hold itself up through
-CCZ4 evolution. That is the "GR, fully coupled: TOV" milestone. AMR
-(density-gradient/radial tagging around the star) is the "TOV with
-mesh refinement" milestone; a seed magnetic field is "TOV with seed
-magnetic fields". All three build on this example without changing its
-initial-data generator.
+## Related examples
+
+The spacetime here is fixed (`fixed_spacetime = 1`), so the star sits
+on its exact background instead of holding itself up through the CCZ4
+evolution. `../TOVDynamical/` evolves the spacetime, `../TOVAMR/` adds
+mesh refinement around the star and `../TOVMag/` adds a seed magnetic
+field. All three use the same initial-data generator.
 
 ## Build
 
