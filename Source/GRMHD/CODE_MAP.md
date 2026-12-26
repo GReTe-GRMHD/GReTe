@@ -2,9 +2,7 @@
 
 Ideal-GRMHD matter module for GRTeclyn. Below is a summary of what each file
 does and the single most important mathematical expression in it. The
-overall design of the directory lives in
-`planning/grete_grmhd_extension_plan.md`; the code is still an unbuilt /
-unrun scaffold (see `README.md`).
+design notes are in `planning/grete_grmhd_extension_plan.md`.
 
 Evolved variables: the fluid conserved sector `(dens, scon_i, tau)` and the
 magnetic sector via the vector/scalar potential `(A_i, Psi)`. The magnetic
@@ -63,24 +61,6 @@ Component indices of the derived primitive-variable cache
 This cache is not integrated by MoL/RK; it is a field living in its own
 `amrex::MultiFab`, refilled by con2prim every RHS evaluation. No math; it
 just notes that it holds the result of the `B^i = curl(A^i)` relation.
-
-### `GRHydroVars.hpp`
-The `matter_t::Vars` type that `CCZ4RHSWithMatter` expects.
-`GRHydroConsVars` provides accessors for `dens/scon/tau` and `Avec/Psi`
-from the main state array; `GRHydroPrimVars` provides accessors for
-`rho/press/eps/vel/Bvec` from the separate cache; `GRHydroVars` combines
-both. Pure accessor code, no equations.
-
-### `GRHydroD1Vars.hpp`, `GRHydroD2Vars.hpp`, `GRHydroAdvecVars.hpp`
-The `D1Vars/D2Vars/AdvecVars` types `CCZ4RHSWithMatter` requires,
-deliberately empty beyond the CCZ4 base classes. Rationale: the RHS of the
-GRMHD conserved variables comes from a separately scheduled AFD sweep, not
-from the local per-cell `add_matter_rhs` hook, so no finite differences of
-the primitives are needed. No equations.
-
----
-
-## Primitive recovery
 
 ### `GRHydroCon2Prim.hpp` / `GRHydroCon2Prim.cpp`, `PrimToCons.hpp`
 `PrimToCons::to_conserved` is the primitive -> conserved map, in closed
@@ -323,20 +303,3 @@ rhs(scon_k) = rhs_fluid[k] + rhs_sources[k]
 rhs(tau)    = rhs_fluid[4] + rhs_sources[3]
 B_cons^i    = √(det γ_ij) · B^i        (densitized field passed to con2prim)
 ```
-
-### `GRMHD.hpp` / `GRMHD.impl.hpp`
-The `GRMHD` class satisfying the `CCZ4RHSWithMatter<matter_t>` interface.
-`compute_emtensor` delegates to the external stress-energy tensor code
-(dividing the conformal `h_ij` by `1/χ` to get the physical `γ_ij`).
-`add_matter_rhs` is a deliberate empty no-op: because the evolution of the
-GRMHD conserved variables needs neighbouring-cell information, it comes from
-the separately scheduled `GRMHDRHS.cpp`, not from a local per-cell hook.
-
-Most important expression: conformal→physical metric and its inverse:
-```
-γ_ij = h_ij / χ ,     γ^{ij} = χ · h_UU(i,j)
-```
-
-### `Make.package`
-Build script only: adds this directory's `.cpp` files and headers to the
-AMReX build system. No math.

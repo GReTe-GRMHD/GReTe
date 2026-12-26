@@ -1,36 +1,30 @@
 # Source/GRMHD
 
-Ideal-GRMHD matter module for GRTeclyn, implementing the design in
-[`planning/grete_grmhd_extension_plan.md`](../../../GRTL/planning/grete_grmhd_extension_plan.md)
-(also copied to this repository's own `planning/` directory if present --
-see the top-level README). GRHydro variable naming throughout (see
-`planning/matter_variables.md`).
+Ideal-GRMHD matter module for GRTeclyn. The design notes are in
+[`planning/grete_grmhd_extension_plan.md`](../../planning/grete_grmhd_extension_plan.md).
+GRHydro variable naming throughout (see `planning/matter_variables.md`).
 
-## Status: unbuilt, untested scaffolding
+## Status
 
-**This code has not been compiled or run.** It was written directly from
-the design plan and cross-checked against GRTeclyn's existing source for
-API conventions (class shapes, naming, the `AMREX_GPU_DEVICE`/
-`CellData`/`Array4` idioms), but no GRTeclyn+AMReX build was
-available to actually verify it compiles or produces correct results.
-Treat everything here as a structural first draft, not working code.
+The module compiles against GRTeclyn+AMReX and is exercised by every
+example under `Examples/` and by the unit tests in `Tests/GRMHD/`. The
+GRMHD flux Jacobian (`GRMHD_FluxJacobian`) is the one remaining stub; it is
+only needed by the legacy fluid path (`grmhd.use_soton_afd = 0`).
 
 ## What's here
 
 | File | Role |
 |---|---|
 | `AFDAO5.hpp` | The AFD-WENO AO(5,3) reconstruction (`weno_recon_o5`) and boundary-zone derivative (`weno_bz_o5`) kernels, ported from `afd/afd_weno_generated.c` (see `planning/afd_weno_vs_finite_volume.md`). |
-| `GRHydroPrimVariables.hpp` | Component indices for the derived-primitives cache (its own `amrex::MultiFab`, not part of the MoL state -- see the plan sec. 3). |
-| `GRHydroVars.hpp`, `GRHydroD1Vars.hpp`, `GRHydroD2Vars.hpp`, `GRHydroAdvecVars.hpp` | The `matter_t::Vars`/`D1Vars`/`D2Vars`/`AdvecVars` types `CCZ4RHSWithMatter` requires. The D1/D2/Advec ones are deliberately empty beyond their CCZ4 base classes -- see their own header comments for why. |
-| `GRMHDExternal.hpp`/`.cpp`, `SotonHLLE.hpp` | Soton GRMHD HLLE is implemented in GPU-callable form. The flux Jacobian and stress-energy projections remain `amrex::Abort()` stubs. |
+| `GRHydroPrimVariables.hpp` | Component indices for the derived-primitives cache (its own `amrex::MultiFab`, not part of the MoL state) |
+| `GRMHDExternal.hpp`/`.cpp`, `SotonHLLE.hpp`, `SotonEMTensor.hpp` | Interfaces for the HLLE solver, flux Jacobian and stress-energy tensor. The Soton HLLE solver and the stress-energy tensor are implemented in GPU-callable form; the flux Jacobian remains an `amrex::Abort()` stub. |
 | `Con2PrimNoble.hpp`, `Con2PrimDispatch.hpp`, `Con2PrimMethodParam.hpp` | Con2prim: Noble et al. (2006) 2D, ported from GRHydro (GPLv2+, see `THIRD_PARTY.md`), with GRHydro's cold (K = 0 polytype) fallback. `Con2PrimDispatch::recover_with_fallback` adds the speed limit and the low-density atmosphere fallback. Noble uses the previous primitives as its initial guess. `grmhd.con2prim_method` may be left out or set to `noble`; any other value aborts. |
 | `GRHydroCon2Prim.hpp`/`.cpp`, `PrimToCons.hpp` | `PrimToCons::to_conserved` is the prim2con map (`AMREX_GPU_HOST_DEVICE`, built on `SotonEMTensor.hpp`). `GRHydroCon2Prim` is a thin host-side wrapper holding the user-facing parameters (`con2prim_gamma_ideal`, `rho_atmo`, `rho_strict`, `z_lim`). |
 | `GRMHDFluxes.hpp` | The dimension-by-dimension AFD+HLLE flux-divergence update for `dens,scon,tau`. |
 | `GRMHDSources.hpp` | The metric-derivative-free geometric source terms, ported from `planning/spritz_equations.md` sec. 3. |
-| `VectorPotentialRHS.hpp` | `Avec`/`Psi` RHS via AFD used purely as a derivative operator (no Riemann solver -- see the plan sec. 5). |
-| `ComputeBFromA.hpp` | `B = curl(Avec)`, also via the AFD derivative kernel (the plan sec. 6). |
-| `GRMHD.hpp`/`.impl.hpp` | The `matter_t` class satisfying `CCZ4RHSWithMatter`'s interface. `compute_emtensor` delegates to the external stress-energy-tensor stub; `add_matter_rhs` is a deliberate no-op (see the header comment for why). |
-| `GRMHDRHS.hpp`/`.cpp` | Top-level driver: con2prim -> curl(A) -> AFD+HLLE sweep+sources -> vector-potential RHS. Called directly by `AlfvenWaveLevel::specific_eval_rhs`, alongside (not through) `CCZ4RHSWithMatter`. |
+| `VectorPotentialRHS.hpp` | `Avec`/`Psi` RHS via AFD used purely as a derivative operator (no Riemann solver). |
+| `ComputeBFromA.hpp` | `B = curl(Avec)`, also via the AFD derivative kernel. |
+| `GRMHDRHS.hpp`/`.cpp` | Top-level driver: con2prim -> curl(A) -> AFD+HLLE sweep+sources -> vector-potential RHS. Called directly by each example's `specific_eval_rhs`, alongside (not through) `CCZ4RHSWithMatter`. |
 
 ## Known approximations and open points
 
