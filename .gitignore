@@ -1,5 +1,6 @@
 # Build artefacts
 tmp_build_dir/
+tmp_build_lorene_to_amrex/
 *.ex
 *.o
 *.d
@@ -11,8 +12,11 @@ plots/
 plt[0-9]*/
 checkpoints/
 chk[0-9]*/
+runs/
+out_ot/
 Backtrace.*
 parameters_and_version.txt
+*.log
 
 # Convergence-study output (regenerate with
 # Examples/AlfvenWave/alfven_convergence.py)
@@ -20,26 +24,10 @@ conv[0-9]*/
 slice*.txt
 *.png
 
-# Local scratch copy made by tutorial_alfven.md step 9 (`cp params.txt
-# params_smoke.txt`) -- not tracked, regenerate as needed.
-params_smoke.txt
-
-# Logs
-*.log
-
-# Python
+# Python / editors
 __pycache__/
 *.pyc
 *.swp
-
-# build / run artifacts
-*.ex
-*.o
-*.d
-tmp_build_dir/
-out_ot/
-parameters_and_version.txt
-tmp_build_lorene_to_amrex/
 
 # LORENE initial data: downloaded, not tracked (see Examples/BNS/et_id/README.md)
 Examples/BNS/et_id/*.resu
