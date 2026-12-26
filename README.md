@@ -15,13 +15,12 @@ a matter module built on GRTeclyn's AMReX-native CCZ4 core.
 **GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann)
 (1901-1984), a German mathematician and philosopher of physics.
 
-She took her doctorate under Emmy Noether in Göttingen in 1926. Her thesis
-showed that questions about polynomial ideals can be settled in a finite
-number of steps, an early result in what is now computer algebra. In 1935
-she gave the first published rebuttal of von Neumann's 1932 "no hidden
-variables" proof, correctly identifying the hidden assumption behind it.
-This work went largely unrecognised during her lifetime and was only
-appreciated decades later.
+She received her doctorate under Emmy Noether at the University of
+Göttingen in 1925. Her doctoral research, published in 1926, established
+algorithmic methods for polynomial ideals, laying early foundations for
+modern computer algebra. She also made pioneering contributions to the
+foundations of quantum mechanics, particularly to the understanding of
+causality and determinism.
 
 ## Based on
 
@@ -88,9 +87,11 @@ build-and-run.
 
 ## Code overview
 
-`Source/GRMHD/` is the matter module: it plugs into GRTeclyn's CCZ4 core
-through `matter_t` (`GRMHD.hpp`/`.impl.hpp`), the same interface
-`CCZ4RHSWithMatter` expects from any matter sector.
+`Source/GRMHD/` is the matter module. Each example's `specific_eval_rhs`
+evaluates GRTeclyn's vacuum `CCZ4RHS`, then adds the matter sources itself:
+it builds the stress-energy tensor with `GRMHD_ComputeEMTensor`
+(`SotonEMTensor.hpp`) from the primitive cache and adds the
+`rho`/`S_i`/`S_ij` terms to the `K`, `Theta`, `A_ij` and `Gamma^i` RHS.
 
 Each timestep, `GRMHD_ComputeRHS` (`GRMHDRHS.hpp`/`.cpp`) runs three passes,
 called directly by the example's `specific_eval_rhs` *alongside* (not
@@ -141,15 +142,17 @@ remaining `amrex::Abort()` stub, irrelevant as long as
   `AlfvenWave` (a circularly-polarized Alfven wave, del Zanna et al. 2007),
   `TOV`/`TOVAMR`/`TOVDynamical`/`TOVMag` (static/AMR/dynamical/magnetized
   Tolman-Oppenheimer-Volkoff stars), `OTVortex` (Orszag-Tang vortex),
-  `Balsara` (Balsara shock tubes), `BNS` (binary neutron star, work in
-  progress), `KelvinHelmholtz`.
+  `Balsara` (Balsara shock tubes), `BNS` (binary neutron star from LORENE
+  initial data), `KelvinHelmholtz`.
 - **`Tests/GRMHD/`**: standalone unit tests for the module's individual
   pieces (AFD derivative order, con2prim round-trip, curl(A), HLLE, the
   TOV solver, ...), each with its own `run_*_test.sh`.
-- **`planning/`**: the design documents this implementation follows,
-  copied in from the parent `GRTL` repository's own `planning/` directory
-  for self-containment. Cross-references between them use `[[name]]`-style
-  wiki-links; file names match those link targets.
+- **`scripts/`**: post-processing: rho in the xy plane with the AMR
+  meshes, and the GW strain from Psi4 (see `scripts/README.md`).
+- **`planning/`**: design notes and reference material: the GRMHD
+  design, the Spritz equations, the variable naming cross-reference, the
+  AFD-WENO method, and notes on individual examples.
+  Where a note and the code disagree, the code is the reference.
 
 ## Design summary
 
