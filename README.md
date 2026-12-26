@@ -192,7 +192,7 @@ make -j4
 # 3. Run against the example's own params.txt.
 mkdir -p runs/N32
 cd runs/N32
-mpiexec -n 1 ../AlfvenWave3d.gnu.MPI.ex ../params.txt 2>&1 | tee run.log
+mpiexec -n 1 ../../AlfvenWave3d.gnu.MPI.ex ../../params.txt 2>&1 | tee run.log
 echo "Exit code: ${PIPESTATUS[0]}"
 ```
 
