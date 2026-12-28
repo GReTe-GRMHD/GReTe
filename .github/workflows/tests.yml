@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Tests/GRMHD
+        run: |
+          failed=0
+          for t in Tests/GRMHD/run_*.sh; do
+            echo "::group::$t"
+            bash "$t" || { echo "::error::$t failed"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed
+
+  build-example:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      GRTECLYN_HOME: ${{ github.workspace }}/GRTeclyn
+      AMREX_HOME: ${{ github.workspace }}/amrex
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: GReTe
+      - uses: actions/checkout@v4
+        with:
+          repository: GRTLCollaboration/GRTeclyn
+          ref: 04b14a42967e9349b837e29366bfda0e00bba24b
+          path: GRTeclyn
+      - uses: actions/checkout@v4
+        with:
+          repository: AMReX-Codes/amrex
+          ref: f2cbba4afc9eb3cc0a68b311112def524ada8cd3
+          path: amrex
+      - name: Install MPI
+        run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
+      - name: Build AlfvenWave
+        working-directory: GReTe/Examples/AlfvenWave
+        run: make -j$(nproc) USE_MPI=TRUE
+      - name: Run 5 steps
+        working-directory: GReTe/Examples/AlfvenWave
+        run: mpiexec -n 2 ./AlfvenWave3d.gnu.MPI.ex params.txt evolution.max_steps=5
