@@ -22,12 +22,6 @@ inline void check_con2prim_method()
         return;
     if (name == "noble")
         return;
-    if (name == "kastaun")
-    {
-        amrex::Abort("grmhd.con2prim_method = 'kastaun': the Kastaun "
-                     "con2prim has been removed; use 'noble' (the only "
-                     "method) or drop the parameter");
-    }
     amrex::Abort("grmhd.con2prim_method = '" + name + "': expected 'noble'");
 }
 

@@ -73,7 +73,7 @@ struct ADMPoint
 };
 
 //! Bin_NS.cc:165-187.  alpha = nnn; beta^i = -beta_i (LORENE stores the
-//! shift with the opposite sign to Cactus/GRETE); gamma_ij = g_ij
+//! shift with the opposite sign to Cactus/GReTe); gamma_ij = g_ij
 //! (dimensionless); K_ij = k_ij * coord_unit (LORENE's k_ij are the
 //! covariant components in its own length unit -> code units).
 inline ADMPoint adm_from_lorene(const LoreneBinNSData &d, int i)

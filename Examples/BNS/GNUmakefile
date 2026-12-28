@@ -3,7 +3,7 @@ GRTECLYN_HOME ?= $(firstword $(wildcard \
     $(realpath ../../../../GRTeclyn)))
 GRETE_HOME     = $(realpath ../..)
 
-# Layout: <GRETE_ROOT>/{amrex,GRTeclyn,LORENE,grete/GRETE}
+# Layout: <GRETE_ROOT>/{amrex,GRTeclyn,LORENE,GReTe}
 # From Examples/BNS that is three levels up.
 GRETE_ROOT ?= $(realpath ../../..)
 

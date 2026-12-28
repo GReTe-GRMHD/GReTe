@@ -183,27 +183,17 @@ int main()
         rel_err_quintic);
     AMREX_ASSERT(rel_err_quintic < 1.0e-13);
 
-    // --- Test 6: face_metric_o4() end-to-end sanity + admissibility assertions ---
+    // --- Test 6: face_metric() end to end ---
     GRMetricState gm1{1.0, 0.01, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0};
     GRMetricState g0{1.01, 0.011, 0.0, 0.0, 1.01, 0.0, 0.0, 1.01, 0.0, 1.01};
     GRMetricState gp1{1.02, 0.012, 0.0, 0.0, 1.02, 0.0, 0.0, 1.02, 0.0, 1.02};
     GRMetricState gp2{1.03, 0.013, 0.0, 0.0, 1.03, 0.0, 0.0, 1.03, 0.0, 1.03};
-    GRMetricState face_o4 =
-        SotonAFDFaceGeometry::face_metric_o4(gm1, g0, gp1, gp2);
-    std::printf("face_metric_o4(): alpha=%.6f, sqrt(gamma)=%.6f\n",
-                face_o4.alpha,
-                SotonAFDFaceGeometry::face_sqrt_gamma(face_o4));
-    AMREX_ASSERT(face_o4.alpha > 0.0);
-    AMREX_ASSERT(SotonAFDFaceGeometry::determinant(face_o4) > 0.0);
-
-    // --- Test 7: face_metric() / face_metric_o6() end-to-end sanity ---
     GRMetricState gm2{0.99, 0.009, 0.0, 0.0, 0.99, 0.0, 0.0, 0.99, 0.0, 0.99};
     GRMetricState gp3{1.04, 0.014, 0.0, 0.0, 1.04, 0.0, 0.0, 1.04, 0.0, 1.04};
     GRMetricState face_o6 = SotonAFDFaceGeometry::face_metric(
         gm2, gm1, g0, gp1, gp2, gp3);
-    std::printf("face_metric() [o6 default]: alpha=%.6f, sqrt(gamma)=%.6f\n",
-                face_o6.alpha,
-                SotonAFDFaceGeometry::face_sqrt_gamma(face_o6));
+    std::printf("face_metric(): alpha=%.6f, det(gamma)=%.6f\n", face_o6.alpha,
+                SotonAFDFaceGeometry::determinant(face_o6));
     AMREX_ASSERT(face_o6.alpha > 0.0);
     AMREX_ASSERT(SotonAFDFaceGeometry::determinant(face_o6) > 0.0);
 

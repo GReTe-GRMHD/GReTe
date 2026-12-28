@@ -77,5 +77,3 @@ evolution.stop_time = 5.0
 evolution.max_steps = 100000
 amr.check_int       = -1
 amr.plot_int        = 5
-
-# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----

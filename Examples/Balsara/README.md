@@ -9,9 +9,7 @@ Table III).
 ## What's implemented
 
 - A flat-Minkowski CCZ4 background (every Balsara test is posed in
-  static Minkowski spacetime) -- as in `Examples/AlfvenWave`, run under
-  the actual coupled matter+CCZ4 machinery with `fixed_spacetime = 1`
-  (Cowling), not a special-cased pure-hydro path.
+  static Minkowski spacetime), run with `fixed_spacetime = 1` (Cowling).
 - The exact left/right primitive step function (`rho,press,eps,vel,Bvec`)
   at `t=0` for all five tests, `BalsaraInitialData.hpp`.
 - A closed-form piecewise-linear vector potential whose curl reproduces
@@ -21,33 +19,22 @@ Table III).
 
 ## What's *not* implemented
 
-- No analytic-solution diagnostic: there is currently no way to check
-  the numerical solution against the exact Riemann-problem solution from
-  within a run (the same gap `Examples/AlfvenWave/README.md` flags for
-  itself).
+- No comparison with the exact Riemann solution.
 - The parameter files use the default AFD-WENO(5,3) reconstruction.
   Both reference papers needed a more dissipative reconstruction for
   test 3 (see `params_balsara3.txt`), and test 4 aborts in the first RHS
   evaluation with WENO(5,3) (see `params_balsara4.txt`).
   `grmhd.afd_force_minmod = 1` switches the AFD sweep to MINMOD.
-- No AMR / `tag_cells` refinement criterion (fixed single-level grid,
-  matching `Examples/AlfvenWave`).
+- No AMR (single-level grid).
 
 ## Known limitations
 
-- The x-boundary condition (`FIRST_ORDER_EXTRAPOLATION_BC`, AMReX's
-  `foextrap`) fills ghost cells with a constant copy of the nearest
-  interior value, but `Avec`'s `Ay`/`Az` components grow *linearly* in x
-  away from `x0` (see `BalsaraInitialData.hpp`), so this BC forces
-  `d(Avec)/dx = 0` in the ghost region; since `B = curl(Avec) + background`
-  is recomputed from these ghost values every RHS evaluation, `By`/`Bz` are
-  corrupted near the `x=0` and `x=1` edges from `t=0` onward, and that
-  error propagates inward at the fast wave speed as the run proceeds.
-  Comparisons against the exact Riemann solution are only trustworthy
-  sufficiently far from both domain edges, and less of the domain stays
-  trustworthy the longer a test runs (test 5's `stop_time=0.55` is the
-  most exposed). A real linear-extrapolation BC would fix this but is
-  out of scope for the current implementation.
+- The x-boundary condition (`FIRST_ORDER_EXTRAPOLATION_BC`) copies the
+  nearest interior value into the ghost cells, but `Ay` and `Az` grow
+  linearly in x. `By` and `Bz` are therefore wrong next to `x=0` and `x=1`,
+  and the error moves inward at the fast wave speed. Compare with the exact
+  solution only far from both edges. Test 5 (`stop_time=0.55`) is the most
+  exposed.
 
 ## Building and running
 
@@ -67,7 +54,7 @@ run the other tests.
 ## Plotting
 
 `balsara_plot.py` makes a 4x2 `dens`/`B_y` figure for tests 1, 2, 3, 5
-(test 4 aborts -- see above), with no reference overlay. The
+(test 4 aborts, see above). The
 Balsara parameter files do not request primitive plot variables
 (`amr.derive_plot_vars`), so the left column is the
 conserved `dens` (= sqrt(gamma) rho W; ~ rho only while the flow is slow)

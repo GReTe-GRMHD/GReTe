@@ -18,7 +18,7 @@ on one machine and evolved on another.
 
 | needed for | what |
 |---|---|
-| both builds | a C++17 compiler, MPI, [AMReX](https://github.com/AMReX-Codes/amrex), [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn) |
+| both builds | a C++20 compiler, MPI, [AMReX](https://github.com/AMReX-Codes/amrex), [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn) |
 | converter only | LORENE (see [LORENE compatibility](#lorene-compatibility)), FFTW3, GSL, LAPACK/BLAS, gfortran |
 
 By default the makefiles look for `amrex/` and `GRTeclyn/` next to the

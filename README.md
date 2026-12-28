@@ -4,185 +4,89 @@
   <strong>A General Relativistic Magnetohydrodynamics code for GRTeclyn.</strong>
 </p>
 
+<p align="center">
+  <a href="https://github.com/GReTe-GRMHD/GReTe/actions/workflows/tests.yml"><img src="https://github.com/GReTe-GRMHD/GReTe/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+</p>
+
 ---
 
-**GReTe** is a GRMHD (general-relativistic magnetohydrodynamics) extension
-of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn), it provides
-a matter module built on GRTeclyn's AMReX-native CCZ4 core.
+**GReTe** is a general-relativistic magnetohydrodynamics (GRMHD) extension
+of [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn). It adds a
+matter module to GRTeclyn's CCZ4 spacetime evolution, built on AMReX.
+
+## Authors
+
+Rahime Matur ([@rmatur](https://github.com/rmatur)),
+Beyhan Karakas ([@NRchist](https://github.com/NRchist)) and
+Ian Hawke ([@IanHawke](https://github.com/IanHawke))
 
 ## Maintainers
 
-- Beyhan Karakaş ([@NRchist](https://github.com/NRchist))
+- Beyhan Karakas ([@NRchist](https://github.com/NRchist))
 
-Please report bugs and questions through
-[GitHub issues](https://github.com/GReTe-GRMHD/GReTe/issues).
+## Contributors
+
+- Miquel Miravet-Tenés ([@miqmiq](https://github.com/miqmiq)):
+  Kelvin-Helmholtz instability example
 
 ## Name
 
 **GReTe** is named after [Grete Hermann](https://en.wikipedia.org/wiki/Grete_Hermann)
-(1901-1984), a German mathematician and philosopher of physics.
+(1901-1984), a German mathematician and philosopher of physics. She received
+her doctorate under Emmy Noether in Göttingen, laid early foundations for
+computer algebra, and worked on the foundations of quantum mechanics.
 
-She received her doctorate under Emmy Noether at the University of
-Göttingen in 1925. Her doctoral research, published in 1926, established
-algorithmic methods for polynomial ideals, laying early foundations for
-modern computer algebra. She also made pioneering contributions to the
-foundations of quantum mechanics, particularly to the understanding of
-causality and determinism.
+## Methods
 
-## Based on
-
-GReTe is ported directly from **RAKI**, our own group's GRMHD code
-([Matur, Karakas, Hawke & Andersson 2026, arXiv:2610.39792](https://arxiv.org/abs/2610.39792)).
-SotonGRMHD, which some file names and comments refer to, is the earlier
-version of RAKI.
-We also looked directly at, and got help from, three further codes:
-
-- **GRHydro**: variable naming conventions (`rho, press, eps, vel, Bvec,
-  dens, scon, tau`), and the Noble et al. (2006) con2prim, which GReTe
-  uses (ported in `Source/GRMHD/Con2PrimNoble.hpp`, GPL v2 or later).
-- **AsterX**: the con2prim integration pattern.
-- **[WhiskyTHC](https://github.com/WhiskyTHCX)**: reconstruction and flux
-  formulation, and the positivity-preserving limiter, of which GReTe uses a
-  GRMHD version (`Source/GRMHD/GRMHDPPLim.hpp`).
-
-## Status
-
-Every example under `Examples/` builds against GRTeclyn and AMReX. See
-[`Source/GRMHD/README.md`](Source/GRMHD/README.md) and each example's
-`README.md` for the known approximations and open points.
+- **Fluid:** AFD-WENO AO(5,3) reconstruction with an HLLE Riemann solver.
+- **Magnetic field:** evolved through the vector potential in a generalized
+  Lorenz gauge.
+- **Con2prim:** Noble et al. (2006), with an atmosphere fallback.
+- **AMR:** conservative interpolation and restriction for the matter variables.
 
 ## Installation
 
-Needs sibling checkouts of GRTeclyn and AMReX next to this repository (or anywhere, if you point the
-variables below at them):
-
-```
-../GRTeclyn
-../amrex
-../GReTe          <- this repo
-```
-
-Point the build at them:
+Clone [GRTeclyn](https://github.com/GRTLCollaboration/GRTeclyn) and
+[AMReX](https://github.com/AMReX-Codes/amrex), and point the build at them:
 
 ```bash
 export GRTECLYN_HOME=/path/to/GRTeclyn
 export AMREX_HOME=/path/to/amrex
 ```
 
-Then build any example the same way:
+Then build and run an example:
 
 ```bash
 cd Examples/AlfvenWave
 make -j4
+mpiexec -n 1 ./AlfvenWave3d.gnu.MPI.ex params.txt
 ```
 
-See [Running an example](#running-an-example) below for a full worked
-build-and-run.
+## Repository
 
-## Code overview
+| Directory | Contents |
+|---|---|
+| [`Source/GRMHD/`](Source/GRMHD/README.md) | the GRMHD module |
+| `Examples/` | Alfven wave, Balsara shock tubes, Orszag-Tang vortex, Kelvin-Helmholtz, TOV stars, binary neutron stars |
+| `Tests/GRMHD/` | unit tests, one `run_*_test.sh` each |
+| [`scripts/`](scripts/README.md) | plotting scripts |
+| `planning/` | design notes and equations |
 
-`Source/GRMHD/` is the matter module. Each example's `specific_eval_rhs`
-evaluates GRTeclyn's vacuum `CCZ4RHS`, then adds the matter sources itself:
-it builds the stress-energy tensor with `GRMHD_ComputeEMTensor`
-(`SotonEMTensor.hpp`) from the primitive cache and adds the
-`rho`/`S_i`/`S_ij` terms to the `K`, `Theta`, `A_ij` and `Gamma^i` RHS.
+Each example has its own `README.md`.
 
-Each timestep, `GRMHD_ComputeRHS` (`GRMHDRHS.hpp`/`.cpp`) runs three passes,
-called directly by the example's `specific_eval_rhs` *alongside* (not
-through) `CCZ4RHSWithMatter`:
+## Based on
 
-1. **con2prim + `B = curl(Avec)`**: recovers `rho, press, eps, vel, Bvec`
-   from the conserved state (`dens, scon, tau`) via the GPU-capable
-   con2prim (`GRHydroCon2Prim.hpp`/`.cpp`, `Con2PrimDispatch.hpp`,
-   `Con2PrimNoble.hpp`), into a primitives cache
-   that is *not* part of the evolved MoL state.
-2. **the fluid sweep**: a dimension-by-dimension (three independent 1-D
-   passes, not operator-split) AFD-WENO AO(5,3) reconstruction + HLLE
-   Riemann solver, adding into the `dens`/`scon`/`tau` RHS, plus the
-   metric-derivative-free geometric source terms.
-3. **the vector/scalar-potential RHS**: `Avec`/`Psi` evolved directly
-   through AFD's own derivative kernels in a generalized Lorenz gauge.
+GReTe is ported from **RAKI**, our own GRMHD code
+([arXiv:2610.39792](https://arxiv.org/abs/2610.39792)). SotonGRMHD, which
+some file names refer to, is an earlier version of RAKI. We also used:
 
-#### Fluid scheme
+- **GRHydro**: variable names and the Noble et al. con2prim.
+- **AsterX**: the con2prim integration pattern.
+- **[WhiskyTHC](https://github.com/WhiskyTHCX)**: reconstruction, flux
+  formulation and the positivity-preserving limiter.
 
-The fluid sweep is AFD-WENO(5,3) (`SotonAFDFluid.hpp`). It needs
-`evolution.num_ghosts >= 5`, as set in every example's `params.txt`.
-
-## What's here
-
-- **`Source/GRMHD/`**: the matter module itself (see above).
-- **`Examples/`**: worked initial-data problems exercising the module:
-  `AlfvenWave` (a circularly-polarized Alfven wave, del Zanna et al. 2007),
-  `TOV`/`TOVAMR`/`TOVDynamical`/`TOVMag` (static/AMR/dynamical/magnetized
-  Tolman-Oppenheimer-Volkoff stars), `OTVortex` (Orszag-Tang vortex),
-  `Balsara` (Balsara shock tubes), `BNS` (binary neutron star from LORENE
-  initial data), `KelvinHelmholtz`.
-- **`Tests/GRMHD/`**: standalone unit tests for the module's individual
-  pieces (AFD derivative order, con2prim round-trip, curl(A), HLLE, the
-  TOV solver, ...), each with its own `run_*_test.sh`.
-- **`scripts/`**: post-processing: rho in the xy plane with the AMR
-  meshes, and the GW strain from Psi4 (see `scripts/README.md`).
-- **`planning/`**: design notes and reference material: the GRMHD
-  design, the Spritz equations, the variable naming cross-reference, the
-  AFD-WENO method, and notes on individual examples.
-  Where a note and the code disagree, the code is the reference.
-
-## Design summary
-
-Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_plan.md):
-
-- **Variable naming** follows GRHydro (`rho, press, eps, vel, Bvec, dens,
-  scon, tau`; see [`planning/matter_variables.md`](planning/matter_variables.md)).
-- **Reconstruction** is AFD-WENO's AO(5,3) scheme (see
-  [`planning/afd_weno_vs_finite_volume.md`](planning/afd_weno_vs_finite_volume.md)),
-  combined with the Soton **HLLE Riemann solver**.
-- **Boundary conditions** use GRTeclyn's own `BoundaryConditions`/state-
-  descriptor machinery.
-- **Con2prim** is the Noble et al. (2006) 2D (W, v^2) Newton solve,
-  ported from GRHydro (`Con2PrimNoble.hpp`), with GRHydro's cold
-  (K = 0 polytype) fallback when the solve gives eps < 0, and GReTe's
-  speed limit and atmosphere rules around it (`Con2PrimDispatch.hpp`).
-  **Prim2con** is `PrimToCons.hpp`. Both are `AMREX_GPU_HOST_DEVICE`;
-  `GRHydroCon2Prim.hpp`/`.cpp` is the host-side wrapper.
-- **The magnetic field** is recovered from `curl(Avec)`, differenced
-  with the AFD kernel.
-
-## Running an example
-
-Worked walkthrough for `Examples/AlfvenWave`; the same steps apply to any
-other example under `Examples/`.
-
-```bash
-# 1. Point the build at your GRTeclyn/AMReX checkouts.
-export GRTECLYN_HOME=/path/to/GRTeclyn
-export AMREX_HOME=/path/to/amrex
-
-# 2. Build.
-cd Examples/AlfvenWave
-make -j4
-
-# 3. Run against the example's own params.txt.
-mkdir -p runs/N32
-cd runs/N32
-mpiexec -n 1 ../../AlfvenWave3d.gnu.MPI.ex ../../params.txt 2>&1 | tee run.log
-echo "Exit code: ${PIPESTATUS[0]}"
-```
-
-A successful run writes plotfiles (`plt*`) into `runs/N32/` at the
-cadence set by `amr.plot_int` in `params.txt`. `evolution.num_ghosts`,
-`amr.blocking_factor` and `amr.n_proper` in each example's `params.txt`
-must satisfy `num_ghosts <= blocking_factor` and `n_proper * max(1,
-blocking_factor / ref_ratio) >= num_ghosts` (checked at startup by
-GRTeclyn's `BaseParameterChecker`); every example already ships with a
-working combination, so this only matters if you change resolution/AMR
-settings yourself.
-
-To sanity-check a build without a full run, most examples support a quick
-parameter-only check:
-
-```bash
-./AlfvenWave3d.gnu.MPI.ex params.txt -- -check_params
-```
+The port was written with the help of Claude (Anthropic). The authors ran
+the tests and checked the results.
 
 ## Citation
 
@@ -200,9 +104,7 @@ Copyright (C) 2026 Rahime Matur, Beyhan Karakas, Ian Hawke.
 
 GReTe is released under the GNU General Public License, version 3 or later
 (see [`LICENSE`](LICENSE)), with the additional terms in
-[`NOTICE.md`](NOTICE.md): the author names and notices must be preserved, and
-modified versions must be marked as such. Code from GRTeclyn and other
-projects keeps its original notices and licences; see
+[`NOTICE.md`](NOTICE.md). Code from other projects is listed in
 [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
 GReTe comes with no warranty. We do not guarantee that its results are

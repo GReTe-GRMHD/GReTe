@@ -7,10 +7,7 @@ implemented as a GReTe (GRMHD-extended GRTeclyn) initial-data problem. See
 
 ## What's implemented
 
-- A flat-Minkowski CCZ4 background (the test is explicitly posed "in flat
-  space-time" by the paper); running the coupled matter+CCZ4 evolution on
-  a formally flat background is itself a regression test of the matter
-  source-coupling terms.
+- A flat Minkowski background with a fixed spacetime (Cowling).
 - The exact CP-wave primitive profile (`rho,press,eps,vel,Bvec`) at $t=0$,
   1-D-along-$x$ case only.
 - A closed-form vector potential `Avec` whose curl reproduces the wave's
@@ -29,9 +26,7 @@ implemented as a GReTe (GRMHD-extended GRTeclyn) initial-data problem. See
 ## Building
 
 Expects sibling checkouts at `../../../GRTeclyn`, `../../../amrex`
-(override with `GRTECLYN_HOME`/`AMREX_HOME` if laid out differently --
-passing them explicitly is more reliable than the `GNUmakefile`'s
-built-in guesses):
+(override with `GRTECLYN_HOME`/`AMREX_HOME` if laid out differently):
 
 ```bash
 cd Examples/AlfvenWave

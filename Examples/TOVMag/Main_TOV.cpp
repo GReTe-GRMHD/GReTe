@@ -69,11 +69,11 @@ int main(int argc, char *argv[])
 
     if (status == 0)
     {
-        amrex::Print() << "GRETE finished.\n";
+        amrex::Print() << "GReTe finished.\n";
     }
     else
     {
-        amrex::Print() << "GRETE failed with return code " << status << "\n";
+        amrex::Print() << "GReTe failed with return code " << status << "\n";
     }
 
     mainFinalize();

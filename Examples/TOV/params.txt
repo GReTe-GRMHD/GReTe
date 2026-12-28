@@ -20,12 +20,12 @@ tov_Gamma      = 2.0
 # Must match con2prim_rho_atmo below (the initial data's exterior floor
 # has to be a density con2prim itself treats as atmosphere). 1e-7 was
 # chosen empirically: 1e-10/1e-13 (an 7-8 order-of-magnitude density
-# contrast from the centre, resolved over only ~1-2 cells at this
-# 48^3/dx~0.83 resolution near the steep TOV surface) made AFD-WENO's
+# contrast from the centre, resolved over only ~1-2 cells at a
+# 48^3 grid, dx~0.83, near the steep TOV surface) made AFD-WENO's
 # reconstruction produce non-finite fluxes and con2prim recovery
 # failures within the first RHS evaluation; 1e-7 (4-5 orders of
 # magnitude) is stable over 30+ steps with zero con2prim/NaN/Inf
-# warnings at this resolution; a higher-resolution or AMR run may
+# warnings at that resolution; a higher-resolution or AMR run may
 # tolerate a lower (more physical) floor.
 tov_rho_atmo   = 1.0e-7
 
@@ -40,9 +40,8 @@ xi_damping = 1.5
 
 # ---- domain: isolated star at the domain centre, R_isotropic ~ 8.12,
 # so a 40^3 box with the star centred gives ~2.5x the stellar radius of
-# buffer to the (non-periodic) outer boundary. Low resolution
-# (48^3, dx ~ 0.83, ~10 cells across R_isotropic), a smoke/stability
-# check, not a converged run; see README.md. ----
+# buffer to the (non-periodic) outer boundary. 96^3 cells, dx ~ 0.42,
+# ~20 cells across R_isotropic. ----
 amr.n_cell           = 96 96 96
 amr.max_level        = 0
 amr.blocking_factor  = 8
@@ -66,12 +65,8 @@ ccz4.kappa3       = 1.0
 ccz4.covariantZ4  = 1
 evolution.sigma   = 0.1
 
-# ---- time stepping: a short stability smoke check (does the star sit
-# still and does con2prim survive its surface/atmosphere transition),
-# not a long-time oscillation study ----
+# ---- time stepping ----
 evolution.stop_time = 1000.0
 evolution.max_steps = 100000
 amr.check_int       = -1
 amr.plot_int        = 5
-
-# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----

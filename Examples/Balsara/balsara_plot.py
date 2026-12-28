@@ -4,17 +4,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Please refer to LICENSE and NOTICE.md in GReTe's root directory.
 
-"""Plot the GRETE Balsara shock-tube results: a rho-ish / B_y figure.
+"""Plot the GReTe Balsara shock-tube results: a rho-ish / B_y figure.
 
 Produces a 4x2 panel (Balsara tests 1, 2, 3, 5; test 4 currently aborts,
 see params_balsara4.txt) with the conserved density `dens` in the left
 column and the magnetic field component B_y in the right column, at (or
 near) each test's final time.  No reference/exact overlay, just the
-GRETE output.
+GReTe output.
 
 What is actually plotted, and why
 --------------------------------
-GRETE's plotfiles do NOT carry primitive variables.  The state MultiFab
+GReTe's plotfiles do NOT carry primitive variables.  The state MultiFab
 (and hence the plotfile) holds the CCZ4 sector, the Gamma-driver gauge
 field `B1..B3` (NOT the magnetic field), the conserved fluid variables
 `dens/scon/tau`, and the vector potential `Avec/Psi`.  So:
@@ -301,7 +301,7 @@ def main() -> None:
     axes[-1, 1].set_xlabel(xlabel, fontsize=11)
     if args.show_initial:
         axes[0, 0].plot([], [], color="0.55", lw=1.0, ls="--", label=r"$t=0$")
-        axes[0, 0].plot([], [], color="#1f5cff", lw=1.6, label="GRETE")
+        axes[0, 0].plot([], [], color="#1f5cff", lw=1.6, label="GReTe")
         axes[0, 0].legend(fontsize=8, loc="best")
 
     for output in (args.out, args.pdf):

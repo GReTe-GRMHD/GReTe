@@ -35,24 +35,15 @@
 //!   8. Add `corr` to the Riemann flux, then take -(F_hi - F_lo)/dx. The
 //!      correction is part of the face flux, so the update stays conservative.
 //!
-//! Difference from Balsara (2024), Sec. V step 3: the paper interpolates the
-//! conserved state to the faces and inverts it there; this sweep interpolates
-//! the primitives. The eq. (14) correction is not affected, since it uses
-//! only cell-centre quantities. Its `d_i U_H` comes from the conserved
-//! stencil through `weno_recon_o5`'s `dq0`, as in the paper.
-//!
-//! `d_i B` is the same centre derivative applied to the stored, ghost-filled
-//! B field (GRMHDRHS.cpp pass 1). It equals the curl of `d_i A` to O(dx^4),
-//! which is enough for the correction term.
+//! Balsara (2024), Sec. V step 3, interpolates the conserved state to the
+//! faces and inverts it there; this sweep interpolates the primitives.
 //!
 //! If the LU is rejected or G is not finite at a cell, G is set to zero at
 //! that cell only. G depends only on the cell and the direction, so the two
 //! cells sharing a face compute bit-for-bit the same flux.
 //!
-//! Ghost cells: G at c-2..c+2 needs a 5-point stencil at each point, so the
-//! sweep reads c-4..c+4 (4 ghost cells); primitives are read over c-3..c+3.
-//! ComputeBFromA::curl needs 5 and runs as a separate earlier pass, so the
-//! driver requires max(4, 5) = 5.
+//! The sweep reads 4 ghost cells (3 for the primitives). ComputeBFromA::curl
+//! needs 5, in an earlier pass, so the driver requires 5.
 namespace SotonAFDFluid
 {
 using Real = amrex::Real;
@@ -72,20 +63,13 @@ inline constexpr int n_metric = 10;
 //! Adds `-(F_num_{i+1/2} - F_num_{i-1/2})/dx` to `rhs_out` for one cell and
 //! one direction; call once per direction per RK stage and accumulate.
 //!
-//! Accessors (small device-callable lambdas supplied by the driver):
-//!   `prim_at(off)`   -> GRMHDPrimState  at `off` cells along `direction`,
-//!                       off in [-3, 3]
-//!   `cons_at(off)`   -> GRMHDConsState  (the evolved, densitized state),
-//!                       off in [-4, 4]
-//!   `pot_at(off, j, off_j)` -> SotonAFDVecPotState at `off` cells along
-//!                       `direction` AND `off_j` cells along direction `j`;
-//!                       off in [-2, 2], off_j == 0, j == direction. Used
-//!                       only for the gauge derivative `d_i U_A`.
-//!   `bcached_at(off)` -> SotonAFDBField, the cell-centred B^i materialised by
-//!                       the A->B pass and ghost-synchronised before this
-//!                       sweep, at `off` cells along `direction`, off in
-//!                       [-4, 4].
-//!   `metric_at(off)` -> GRMetricState, cell-centred, off in [-4, 4]
+//! Accessors, at `off` cells along `direction`:
+//!   `prim_at(off)`          primitives, off in [-3, 3]
+//!   `cons_at(off)`          densitized conserved state, off in [-4, 4]
+//!   `pot_at(off, j, off_j)` Avec and Psi, off in [-2, 2] (off_j == 0,
+//!                           j == direction)
+//!   `bcached_at(off)`       cell-centred B^i, off in [-4, 4]
+//!   `metric_at(off)`        cell-centred metric, off in [-4, 4]
 //!
 //! `dx[3]` is the cell spacing; only `dx[direction]` is used.
 //! `counters` (may be null) receives the correction-drop counts (LU
@@ -95,11 +79,7 @@ inline constexpr int n_metric = 10;
 //! `pplim`: when enabled, each face's complete flux (Riemann + correction)
 //! is blended towards a local Lax-Friedrichs flux just enough to keep both
 //! neighbours' forward-Euler dens update >= `pplim.floor` (GRMHDPPLim.hpp,
-//! after RAKI). The LF flux uses the evolved conserved state and the
-//! physical flux at the two cell centres, with the light-cone speed
-//! |beta^i| + alpha sqrt(gamma^ii) as the wave-speed bound. Disabled (the
-//! default) leaves the result bit-for-bit unchanged. `pp_counters` may be
-//! null.
+//! after RAKI). Off by default. `pp_counters` may be null.
 
 //! Dispatch: MINMOD when `force`, else the AO(5,3) reconstruction. Same
 //! (q, dx, qL, qR, dq0) contract for both.

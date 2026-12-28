@@ -78,6 +78,3 @@ evolution.stop_time = 0.4
 evolution.max_steps = 100000
 amr.check_int = -1
 amr.plot_int = 100
-
-# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
-# path; see Examples/AlfvenWave/params.txt for the same selector) ----

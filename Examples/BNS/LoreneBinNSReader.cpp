@@ -95,7 +95,7 @@ LoreneBinNSData read_lorene_bin_ns(int npoints, const double *x_km,
     (void)z_km;
     (void)filename;
     throw std::runtime_error(
-        "read_lorene_bin_ns: this GRETE build was compiled without LORENE "
+        "read_lorene_bin_ns: this GReTe build was compiled without LORENE "
         "(-DHAVE_LORENE not set); cannot read Bin_NS initial data. See "
         "Examples/BNS/README.md.");
 #else

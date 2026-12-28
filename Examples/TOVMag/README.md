@@ -56,8 +56,8 @@ make -j
 
 ## Expected behaviour
 
-Run to `evolution.stop_time = 5.0` (24 steps) at the same `48^3`
-resolution as `../TOV/`, with `seed_field.A_b = 1e5` (a magnitude
+Run to `evolution.stop_time = 5.0` (24 steps) at `48^3`
+resolution, with `seed_field.A_b = 1e5` (a magnitude
 guess, not a targeted plasma beta), `TOVMag3d.gnu.MPI.ex params.txt`
 gives no `con2prim`, NaN or Inf warnings. Comparing `fextrema` on
 `plt00000` and the final `plt00024`:

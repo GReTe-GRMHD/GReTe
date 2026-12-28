@@ -29,7 +29,7 @@ xi_damping = 1.5
 # ---- domain: same 40^3 box as ../TOV/, but a coarser base grid
 # (32^3, dx ~ 1.25) since two levels of 2x refinement (amr.max_level=2)
 # bring the finest resolution near the star to dx ~ 0.3125, finer
-# than ../TOV/'s uniform 48^3 (dx ~ 0.83), at lower total cell count. ----
+# than a uniform 48^3 grid (dx ~ 0.83), at lower total cell count. ----
 amr.n_cell           = 32 32 32
 amr.max_level        = 2
 amr.blocking_factor  = 8
@@ -66,5 +66,3 @@ evolution.stop_time = 5.0
 evolution.max_steps = 100000
 amr.check_int       = -1
 amr.plot_int         = 5
-
-# ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----

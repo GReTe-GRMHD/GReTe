@@ -909,9 +909,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf, amrex::MultiFab &prim_mf,
             bx, [=] AMREX_GPU_DEVICE(int ix, int iy, int iz) noexcept
             {
                 const GRMetricState g = metric_at_cell(metric_arr, ix, iy, iz);
-                const Real sqrtg       = sqrt_det_gamma(g);
-                const Real beta[3]     = {g.betax, g.betay, g.betaz};
-                const Real Psi_here    = state(ix, iy, iz, c_Psi);
+                const Real Psi_here   = state(ix, iy, iz, c_Psi);
 
                 GRMHDPrimState prim0 = prim_at_point(prim, ix, iy, iz);
                 Real E[3];

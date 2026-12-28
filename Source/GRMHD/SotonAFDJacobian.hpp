@@ -47,19 +47,13 @@
 //!       + c0 * ((b1*g)_n - (b1*g)_{n+1})
 //!       + c1 * ((b3*g)_n - (b3*g)_{n+1}),      c0 = -1/24, c1 = 7/5760,
 //!
-//! `*` being discrete convolution. The table spans m = -5..+4 and satisfies
-//! sum_m w_m = 0 and sum_m m w_m = 1 exactly (checked at compile time below).
-//! w[-5] is zero in the smooth limit, although weno_bz_o5 reads that point.
+//! `*` being discrete convolution, for m = -5..+4.
 //!
-//! sqrt(gamma) in the curl: B^i = eps^{ijk} d_j A_k / sqrt(g), and
-//! ComputeBFromA::curl applies the 1/sqrt(g) factor. `soton_afd_block_HA`
-//! follows `soton_afd_curl_includes_inv_sqrtg`, which is false, so on a curved
-//! metric it differs from ComputeBFromA::curl by that factor. The AFD sweep
-//! does not use it; it differentiates the stored B, which has the factor.
+//! `soton_afd_block_HA` omits the 1/sqrt(g) factor of ComputeBFromA::curl.
+//! The sweep does not use it; it differentiates the stored B.
 //!
-//! A rejected LU is returned as `lu_accepted = false`, not asserted: a
-//! degenerate state can occur in a run, and the caller then drops the
-//! correction. AMREX_ASSERT is used only for programming errors.
+//! A rejected LU is returned as `lu_accepted = false`; the caller then drops
+//! the correction.
 
 //! Suppress "unused variable" in the generated per-direction branches without
 //! depending on <AMReX_Extension.H> (keeps this header usable by the
@@ -274,14 +268,12 @@ soton_afd_jacobian_blocks(const GRMHDPrimState &prim, const GRMHDConsState &cons
                           const GRMetricState &metric, int direction, Real gamma)
 {
     SOTON_AFD_TOUCH(cons);
-    const Real det   = metric_det(metric);
-    const Real sqrtg = std::sqrt(det);
+    const Real det = metric_det(metric);
 
     // ---- input admissibility (debug-only invariants) ---------------------
     AMREX_ASSERT(direction >= 0 && direction < 3);
     AMREX_ASSERT(gamma > 1.0);
     AMREX_ASSERT(det > 0.0);
-    AMREX_ASSERT(sqrtg > 0.0);
     AMREX_ASSERT(metric.alpha > 0.0);
     AMREX_ASSERT(prim.rho > 0.0);
 

@@ -2,46 +2,24 @@
 
 A single static (non-rotating) neutron star: the Tolman-Oppenheimer-
 Volkoff solution for a cold polytrope, evolved on its own fixed
-(Cowling) background. It is much smaller in scope than the binary run
-in `../BNS/` (no LORENE dependency, no orbital boost, no two-body
-constraint solve) but still uses curved-spacetime initial data and
-exercises con2prim and the atmosphere treatment at a stellar surface.
+(Cowling) background.
 
 ## The physics
 
-`TOVSolver.hpp` is a from-scratch RK4 integration of the TOV equations
-in Schwarzschild (areal) radial coordinate, together with the standard
-isotropic-radius companion ODE, matched at the surface to the *exact*
-closed-form exterior Schwarzschild solution in isotropic coordinates
-(see that header's derivation comment -- the same construction Cook,
-Shapiro & Teukolsky (1992) and the Einstein Toolkit `TOVSolver` thorn /
-AsterX's `TOVSolverX` use). `Tests/GRMHD/run_tov_solver_test.sh` checks central values, interior
-monotonicity, exact agreement with the closed-form exterior metric,
-continuity across the interior/exterior switch, the Buchdahl bound
-`2M/R < 8/9`, and EOS self-consistency on the tabulated profile.
-
-For the "gallery" `Gamma=2, K=100, rho_c=1.28e-3` polytrope (code units
-`G=c=Msun=1`) the solver reports, without that number being hard-coded
-anywhere in the solver itself:
+`TOVSolver.hpp` integrates the TOV equations with RK4 in the areal radius,
+together with the isotropic radius, and matches them at the surface to the
+exterior Schwarzschild solution. For the `Gamma=2, K=100, rho_c=1.28e-3`
+polytrope (`G=c=Msun=1`, the model of the
+[Einstein Toolkit TOV gallery](https://einsteintoolkit.org/gallery/ns/index.html))
+it gives
 
 ```
 M = 1.400160, R_areal = 9.585001, R_isotropic = 8.124516, 2M/R = 0.292156
 ```
 
-`M ~ 1.400 Msun` matches this exact, widely-cited benchmark family from
-the numerical-relativity literature (e.g. the Einstein Toolkit TOV
-gallery, https://einsteintoolkit.org/gallery/ns/index.html,
-`tov_gallery_polytrop.par`).
-
-Because the isotropic metric is exactly conformally flat
-(`gamma_ij = psi4 * delta_ij`), `TOVInitialData.hpp` sets the CCZ4
-conformal metric to `h_ij = delta_ij` EXACTLY (no approximation) with
-`chi = 1/psi4` carrying all spatial curvature -- and since `h_ij` is
-spatially constant, `Gamma^i` is exactly zero without needing
-`GammaCalculator` (contrast `../BNS/`'s general, non-conformally-flat
-Meudon data, which does need it). The solution is static and
-time-symmetric, so `K_ij = 0` and the shift is zero -- also exact, not
-approximated.
+The isotropic metric is conformally flat, so `h_ij = delta_ij`,
+`chi = 1/psi4` and `Gamma^i = 0`. The star is static, so `K_ij` and the
+shift are zero.
 
 ## What it tests
 
@@ -56,16 +34,13 @@ approximated.
 
 ## Expected behaviour
 
-Run to `evolution.stop_time = 5.0` (24 steps) at the `48^3` resolution
-above, `TOV3d.gnu.MPI.ex params.txt` gives no `con2prim`, NaN or Inf
-warnings. Comparing `fextrema` on `plt00000` and the final `plt00024`,
-the `chi` and `lapse` extrema are bit-for-bit identical, as they must be
-with `fixed_spacetime = 1`, and the maximum of `dens` drifts by about
-6.6% (`0.0035958 -> 0.0033574`) as the Cartesian-grid-interpolated
-initial data relaxes on this coarse mesh. The star stays in place.
+The star stays in place. On a coarse `48^3` grid up to `t = 5`, `chi` and
+`lapse` stay bit-for-bit constant, as they must with `fixed_spacetime = 1`,
+and the maximum of `dens` drifts by about 6.6%. `params.txt` uses `96^3`
+cells and runs to `t = 1000`.
 
 The atmosphere floor must satisfy `tov_rho_atmo = con2prim_rho_atmo`.
-At this resolution `1e-7` works. Lower floors such as `1e-11` or
+`1e-7` works on the `48^3` grid. Lower floors such as `1e-11` or
 `1e-13` put an 8-order-of-magnitude density contrast across only 1-2
 cells at the surface, which leads to con2prim recovery failures and a
 NaN abort in `GRAmrLevel::post_timestep` (see `params.txt`).
@@ -91,13 +66,8 @@ make -j
 ./TOV3d.gnu.MPI.ex params.txt
 ```
 
-Prints the TOV model summary (`M`, `R_areal`, `R_isotropic`, `2M/R`) at
-startup, then evolves to `evolution.stop_time` at the deliberately
-coarse `48^3` resolution in `params.txt` (a stability smoke check, not
-a converged run -- ~10 cells across the isotropic stellar radius).
-Inspect `rho`/`press`/`lapse` plotfiles: the star should sit still
-(central density approximately constant, no con2prim failures, no
-NaN/Inf) rather than collapsing or exploding.
+Prints the TOV model (`M`, `R_areal`, `R_isotropic`, `2M/R`) at startup,
+then evolves it.
 
 ## Testing
 

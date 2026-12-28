@@ -1,21 +1,15 @@
 # OT Vortex
 
 The special-relativistic Orszag-Tang vortex (Orszag & Tang 1979; RMHD
-form from Beckwith & Stone 2011 sec. 4.8, Del Zanna et al. 2007 -- the
-ECHO paper -- sec. 4.3, Mignone & Bodo 2006): a doubly-periodic,
-smooth-but-compressive 2-D initial state that develops shocks and
-current sheets and decays into MHD turbulence. It is the standard
-multi-dimensional companion to the 1-D Balsara shock tubes
-(`../Balsara/README.md`) and the 1-D circularly-polarized Alfven wave
-(`../AlfvenWave/README.md`) -- both of those exercise genuinely 1-D
-physics on a periodic-in-3D or outflow domain; this is the first test
-in the repo with real 2-D structure.
+form from Beckwith & Stone 2011 sec. 4.8, Del Zanna et al. 2007 sec. 4.3,
+Mignone & Bodo 2006): a doubly-periodic,
+smooth 2-D initial state that develops shocks and current sheets and
+decays into MHD turbulence.
 
 ## What it tests
 
 - The reconstruction/HLLE/con2prim pipeline on smooth, then
-  discontinuous (post-shock-formation), 2-D flow -- something no
-  existing example does.
+  discontinuous, 2-D flow.
 - A vector potential with **no uniform background component**: unlike
   AlfvenWave's `B_x = B0` or Balsara's shared `Bx`, both OT-vortex field
   components (`B_x = -sin(y)`, `B_y = sin(2x)`) have zero mean over the
@@ -25,17 +19,10 @@ in the repo with real 2-D structure.
   standalone check against periodic ghost filling (mirrors
   `Tests/GRMHD/test_bfroma_periodic.cpp`'s role for AlfvenWave).
 
-## What it does NOT test (yet)
+## Limits
 
-There is no exact reference solution at late time -- OT vortex is
-genuinely turbulent. This example is a **qualitative smoke test**
-(does the pipeline stay stable and develop the expected structure) at a
-deliberately modest resolution (64x64), not a converged
-high-resolution turbulence study or a bit-for-bit comparison against a
-published reference run. Spacetime is fixed (`fixed_spacetime = 1`,
-Cowling): OT vortex is posed as a special-relativistic test on flat
-Minkowski, matching AlfvenWave/Balsara's convention -- not a shortcut,
-the reference literature runs it the same way.
+There is no exact solution at late times. This is a qualitative test at
+64x64 resolution on a fixed Minkowski spacetime, not a turbulence study.
 
 ## Build
 

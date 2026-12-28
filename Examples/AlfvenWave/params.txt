@@ -34,7 +34,7 @@ amr.n_cell = 32 16 16
 amr.max_level = 0
 amr.blocking_factor = 8
 amr.n_proper = 2
-evolution.num_ghosts = 5              # minimum; see the Path 1 note below
+evolution.num_ghosts = 5              # minimum; see the fluid scheme note below
 geometry.prob_extent = 6.283185307 3.141592654 3.141592654
 geometry.is_periodic = 1 1 1
 

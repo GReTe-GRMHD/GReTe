@@ -26,9 +26,8 @@ dereference a null factory on the first RK4 step after a regrid.
 
 Both use a `32^3` base grid (`dx ~ 1.25`) on the same `40^3` box as
 `../TOV/`, with `amr.ref_ratio` and `amr.regrid_int` left at GRTeclyn's
-defaults (ratio 2, regrid every coarse step). Both reach a finer
-resolution near the star than `../TOV/`'s uniform `48^3`
-(`dx ~ 0.83`), with fewer cells in total.
+defaults (ratio 2, regrid every coarse step). `../TOV/` uses a uniform `96^3`
+(`dx ~ 0.42`).
 
 ## What it tests
 

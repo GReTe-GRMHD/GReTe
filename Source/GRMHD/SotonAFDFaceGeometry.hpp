@@ -22,9 +22,7 @@
 //! itself, so it is consistent with the returned metric.
 //!
 //! The sweep uses the 6th-order `face_metric_o6`, through the alias
-//! `face_metric`. The 4th-order `face_metric_o4` would limit the sweep to 4th
-//! order where the metric varies; it is kept for the comparison in
-//! Tests/GRMHD/run_afd_kernel_order_test.sh.
+//! `face_metric`.
 //!
 //! With the 6-point stencil, the two faces of a cell together read the metric
 //! at offsets -3..+3 along the swept direction.
@@ -33,7 +31,7 @@ namespace SotonAFDFaceGeometry
 using Real = amrex::Real;
 
 //! The 4th-order pointwise midpoint interpolant, applied componentwise.
-//! Used only by the order-4/order-6 contrast test, not by the sweep.
+//! Used only in the tests, for comparison with the 6th-order one.
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real
 midpoint_interp_o4(Real fm1, Real f0, Real fp1, Real fp2)
 {
@@ -64,35 +62,6 @@ determinant(const GRMetricState &g)
     return g.gxx * (g.gyy * g.gzz - g.gyz * g.gyz) -
            g.gxy * (g.gxy * g.gzz - g.gyz * g.gxz) +
            g.gxz * (g.gxy * g.gyz - g.gyy * g.gxz);
-}
-
-//! Interpolate alpha, beta^i, gamma_ij (and hence sqrt(gamma)) to the face
-//! between cells `c` (index 0, i.e. `g0`) and `c+1` (index +1, i.e. `gp1`)
-//! along the swept direction, from the 4-point pointwise stencil
-//! (gm1, g0, gp1, gp2) = (c-1, c, c+1, c+2). Used only by the order-4/order-6
-//! contrast check; the sweep uses `face_metric_o6`.
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE GRMetricState
-face_metric_o4(const GRMetricState &gm1, const GRMetricState &g0,
-               const GRMetricState &gp1, const GRMetricState &gp2)
-{
-    GRMetricState face;
-
-    face.alpha = midpoint_interp_o4(gm1.alpha, g0.alpha, gp1.alpha, gp2.alpha);
-    face.betax = midpoint_interp_o4(gm1.betax, g0.betax, gp1.betax, gp2.betax);
-    face.betay = midpoint_interp_o4(gm1.betay, g0.betay, gp1.betay, gp2.betay);
-    face.betaz = midpoint_interp_o4(gm1.betaz, g0.betaz, gp1.betaz, gp2.betaz);
-
-    face.gxx = midpoint_interp_o4(gm1.gxx, g0.gxx, gp1.gxx, gp2.gxx);
-    face.gxy = midpoint_interp_o4(gm1.gxy, g0.gxy, gp1.gxy, gp2.gxy);
-    face.gxz = midpoint_interp_o4(gm1.gxz, g0.gxz, gp1.gxz, gp2.gxz);
-    face.gyy = midpoint_interp_o4(gm1.gyy, g0.gyy, gp1.gyy, gp2.gyy);
-    face.gyz = midpoint_interp_o4(gm1.gyz, g0.gyz, gp1.gyz, gp2.gyz);
-    face.gzz = midpoint_interp_o4(gm1.gzz, g0.gzz, gp1.gzz, gp2.gzz);
-
-    AMREX_ASSERT(face.alpha > 0.0);
-    AMREX_ASSERT(determinant(face) > 0.0);
-
-    return face;
 }
 
 //! Interpolate alpha, beta^i, gamma_ij (and hence sqrt(gamma)) to the face
@@ -142,15 +111,6 @@ face_metric(const GRMetricState &gm2, const GRMetricState &gm1,
             const GRMetricState &gp2, const GRMetricState &gp3)
 {
     return face_metric_o6(gm2, gm1, g0, gp1, gp2, gp3);
-}
-
-//! sqrt(gamma) at the face, from the interpolated gamma_ij.
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real
-face_sqrt_gamma(const GRMetricState &face)
-{
-    const Real det = determinant(face);
-    AMREX_ASSERT(det > 0.0);
-    return std::sqrt(det);
 }
 
 } // namespace SotonAFDFaceGeometry

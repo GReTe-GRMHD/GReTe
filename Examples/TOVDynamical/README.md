@@ -27,8 +27,8 @@ make -j
 
 ## Expected behaviour
 
-Run to `evolution.stop_time = 5.0` (24 steps) at the same `48^3`
-resolution as `../TOV/`, `TOVDynamical3d.gnu.MPI.ex params.txt` gives no
+Run to `evolution.stop_time = 5.0` (24 steps) at `48^3`
+resolution, `TOVDynamical3d.gnu.MPI.ex params.txt` gives no
 `con2prim`, NaN or Inf warnings.
 
 Comparing `fextrema` on `plt00000` and the final `plt00024` shows that
@@ -50,7 +50,7 @@ non-zero and stay small and bounded:
 and does not grow without bound. `lapse` keeps its initial profile
 (about `0.67` at the centre, close to 1 at large radius) instead of
 collapsing toward zero. The ~7.2% drift in `dens` is the same
-relaxation seen in the fixed-spacetime runs of `../TOV/` (6.6%) and
+relaxation seen in the fixed-spacetime `48^3` runs of `../TOV/` (6.6%) and
 `../TOVMag/` (7.2%). At this resolution and over this short window,
 evolving the spacetime does not measurably destabilise the star
 compared with holding it fixed.
