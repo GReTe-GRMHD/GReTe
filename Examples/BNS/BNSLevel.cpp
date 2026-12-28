@@ -12,6 +12,7 @@
 #include "CCZ4Vars.hpp"
 #include "ComputeBFromA.hpp"
 #include "Coordinates.hpp"
+#include "GRHydroPrimVariables.hpp"
 #include "GRMHDExternal.hpp"
 #include "GRMHDPrimitiveOutput.hpp"
 #include "GRMHDRHS.hpp"

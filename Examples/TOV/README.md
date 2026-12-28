@@ -46,7 +46,7 @@ approximated.
 ## What it tests
 
 - A curved-spacetime initial-data generator implemented entirely in
-  GReTe (no LORENE, no external con2prim library).
+  GReTe.
 - con2prim and the atmosphere treatment at a stellar surface and in a
   vacuum exterior.
 - The fixed-spacetime path on a non-Minkowski metric (AlfvenWave,

@@ -47,18 +47,9 @@ We also looked directly at, and got help from, three further codes:
 
 ## Status
 
-All matter-module code compiles and links against a real
-GRTeclyn+AMReX checkout, and every example under `Examples/`
-builds successfully. Of the two fluid-scheme paths described below, only
-the AFD path (`grmhd.use_soton_afd = 1`, the one every shipped `params.txt`
-selects) is actually exercised; the legacy path is not usable, see
-[Fluid scheme](#fluid-scheme) below. Read
-[`Source/GRMHD/README.md`](Source/GRMHD/README.md) and each example's own
-`README.md` (e.g.
-[`Examples/AlfvenWave/README.md`](Examples/AlfvenWave/README.md)) for the
-per-file list of what's implemented, approximated, or open, and
-[`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_plan.md)
-for the design notes.
+Every example under `Examples/` builds against GRTeclyn and AMReX. See
+[`Source/GRMHD/README.md`](Source/GRMHD/README.md) and each example's
+`README.md` for the known approximations and open points.
 
 ## Installation
 
@@ -71,16 +62,12 @@ variables below at them):
 ../GReTe          <- this repo
 ```
 
-Point the build at them explicitly; the `GNUmakefile`'s own relative-path
-guesses do not always resolve correctly, so it's best not to rely on them:
+Point the build at them:
 
 ```bash
 export GRTECLYN_HOME=/path/to/GRTeclyn
 export AMREX_HOME=/path/to/amrex
 ```
-
-No external con2prim library is needed (see
-[Design summary](#design-summary)).
 
 Then build any example the same way:
 
@@ -114,33 +101,12 @@ through) `CCZ4RHSWithMatter`:
    Riemann solver, adding into the `dens`/`scon`/`tau` RHS, plus the
    metric-derivative-free geometric source terms.
 3. **the vector/scalar-potential RHS**: `Avec`/`Psi` evolved directly
-   through AFD's own derivative kernels in a generalized Lorenz gauge,
-   rather than a staggered flux-CT scheme, since their equations are
-   smooth transport/gauge-fixing PDEs with no genuine Riemann-solver need.
+   through AFD's own derivative kernels in a generalized Lorenz gauge.
 
 #### Fluid scheme
 
-Two implementations of step 2 exist, selected by `grmhd.use_soton_afd`:
-
-- **`grmhd.use_soton_afd = 0`** (`GRMHDFluxes.hpp`, `GRMHDSweepDirection`):
-  the original path. **Not usable**: it calls `GRMHD_FluxJacobian`,
-  whose only definition (`GRMHDExternal.cpp`) is a stub that aborts.
-- **`grmhd.use_soton_afd = 1`** (`SotonAFDFluid.hpp`): AFD-WENO(5,3) with
-  a per-face metric and an explicit correction term. This is the tested
-  path, and every shipped `params.txt` selects it.
-
-The AFD path needs `evolution.num_ghosts >= 5` (`max(curl_radius = 5,
-fluid_radius = 4)`, since the curl-of-`Avec` and the sweep's own
-centre-derivative stencil are evaluated sequentially, not nested), and
-every example's `params.txt` sets that minimum.
-
-#### What's still a stub
-
-`GRMHD_FluxJacobian` (`Source/GRMHD/GRMHDExternal.cpp`) is the one
-remaining `amrex::Abort()` stub, irrelevant as long as
-`grmhd.use_soton_afd = 1`. The ideal-MHD stress-energy tensor
-(`GRMHD_ComputeEMTensor`/`GRMHD_ComputeStressTensor4D`) is implemented
-(`SotonEMTensor.hpp`), as is the HLLE Riemann solver (`SotonHLLE.hpp`).
+The fluid sweep is AFD-WENO(5,3) (`SotonAFDFluid.hpp`). It needs
+`evolution.num_ghosts >= 5`, as set in every example's `params.txt`.
 
 ## What's here
 
@@ -166,8 +132,7 @@ remaining `amrex::Abort()` stub, irrelevant as long as
 Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_plan.md):
 
 - **Variable naming** follows GRHydro (`rho, press, eps, vel, Bvec, dens,
-  scon, tau`; see [`planning/matter_variables.md`](planning/matter_variables.md)),
-  not AsterX's or Spritz's alternative conventions.
+  scon, tau`; see [`planning/matter_variables.md`](planning/matter_variables.md)).
 - **Reconstruction** is AFD-WENO's AO(5,3) scheme (see
   [`planning/afd_weno_vs_finite_volume.md`](planning/afd_weno_vs_finite_volume.md)),
   combined with the Soton **HLLE Riemann solver**.
@@ -180,7 +145,7 @@ Per [`planning/grete_grmhd_extension_plan.md`](planning/grete_grmhd_extension_pl
   **Prim2con** is `PrimToCons.hpp`. Both are `AMREX_GPU_HOST_DEVICE`;
   `GRHydroCon2Prim.hpp`/`.cpp` is the host-side wrapper.
 - **The magnetic field** is recovered from `curl(Avec)`, differenced
-  using the same AFD kernel rather than a plain central difference.
+  with the AFD kernel.
 
 ## Running an example
 

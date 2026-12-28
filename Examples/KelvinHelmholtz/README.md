@@ -81,7 +81,7 @@ for by a deterministic, GPU-portable index hash.
 Expects the same sibling checkouts as `Examples/AlfvenWave`/
 `Examples/OTVortex` (see either's README): `../../../GRTeclyn`,
 and `../../../amrex` (override with `GRTECLYN_HOME`/`AMREX_HOME` if laid
-out differently). No external con2prim library is needed.
+out differently).
 
 ```bash
 cd Examples/KelvinHelmholtz

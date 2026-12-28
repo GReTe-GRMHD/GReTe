@@ -14,11 +14,8 @@
 
 //! Plain-data state types, and declarations of the HLLE Riemann solver
 //! (SotonHLLE.hpp), the ideal-MHD stress-energy tensor (SotonEMTensor.hpp),
-//! both included at the end of this file, and the GRMHD flux Jacobian.
+//! both included at the end of this file.
 //! Variable names follow GRHydro (planning/matter_variables.md).
-//!
-//! GRMHD_FluxJacobian is a stub that aborts. Only the legacy sweep
-//! (grmhd.use_soton_afd = 0) calls it, so that sweep cannot run.
 
 //! Primitive state at a point, GRHydro naming (planning/matter_variables.md).
 struct GRMHDPrimState
@@ -42,7 +39,7 @@ struct GRMHDConsState
 using GRMHDConsFlux = GRMHDConsState;
 
 //! Local ADM metric quantities, as needed by the Riemann solver and the
-//! Jacobian. `alpha`/`betax..z` are the lapse/shift; `gxx..gzz` the
+//! AFD Jacobian (SotonAFDJacobian.hpp). `alpha`/`betax..z` are the lapse/shift; `gxx..gzz` the
 //! spatial 3-metric components (lower indices).
 struct GRMetricState
 {
@@ -59,16 +56,6 @@ GRMHD_HLLE(const GRMHDPrimState &prim_L, const GRMHDPrimState &prim_R,
            const GRMetricState &metric, int direction,
            amrex::Real adiabatic_gamma, GRMHDConsFlux &flux_star,
            amrex::Real cs2_L, amrex::Real cs2_R);
-
-//! Flux Jacobian dF^direction/dQ for the 5x5 (dens,sconx,scony,sconz,tau)
-//! subsystem, evaluated at a cell centre. B^i enters as a fixed parameter
-//! (from the primitive cache), not as one of the 5 unknowns this Jacobian
-//! acts on (see planning/grete_grmhd_extension_plan.md sec. 8).
-//! `A_out[row][col]` on return.
-void GRMHD_FluxJacobian(const GRMHDConsState &cons,
-                        const GRMHDPrimState &prim,
-                        const GRMetricState &metric, int direction,
-                        amrex::Real A_out[5][5]);
 
 //! ADM projections (rho, S_i, S_ij, S) of the ideal-MHD stress-energy tensor,
 //! as CCZ4RHSWithMatter's matter_t interface expects

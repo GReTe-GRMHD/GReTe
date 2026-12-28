@@ -46,7 +46,6 @@ make -j
 
 Same `GRTECLYN_HOME` / `AMREX_HOME` lookup as
 `Examples/Balsara/GNUmakefile` / `Examples/AlfvenWave/GNUmakefile`.
-No external con2prim library is needed.
 
 ## Run
 

@@ -31,7 +31,7 @@ implemented as a GReTe (GRMHD-extended GRTeclyn) initial-data problem. See
 Expects sibling checkouts at `../../../GRTeclyn`, `../../../amrex`
 (override with `GRTECLYN_HOME`/`AMREX_HOME` if laid out differently --
 passing them explicitly is more reliable than the `GNUmakefile`'s
-built-in guesses). No external con2prim library is needed:
+built-in guesses):
 
 ```bash
 cd Examples/AlfvenWave

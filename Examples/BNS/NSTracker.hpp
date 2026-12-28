@@ -69,7 +69,6 @@ class NSTracker
     NSTracker() = default;
     explicit NSTracker(const params_t &a_params) : m_params(a_params) {}
 
-    void set_params(const params_t &a_params) { m_params = a_params; }
     [[nodiscard]] const params_t &params() const { return m_params; }
     [[nodiscard]] bool enabled() const { return m_params.enabled; }
 

@@ -53,10 +53,9 @@
 //!
 //! sqrt(gamma) in the curl: B^i = eps^{ijk} d_j A_k / sqrt(g), and
 //! ComputeBFromA::curl applies the 1/sqrt(g) factor. `soton_afd_block_HA`
-//! and SotonAFDFluid.hpp's `curl_of_dA` follow
-//! `soton_afd_curl_includes_inv_sqrtg`, which is false, so on a curved metric
-//! they differ from ComputeBFromA::curl by that factor. The AFD sweep does
-//! not use them; it differentiates the stored B, which has the factor.
+//! follows `soton_afd_curl_includes_inv_sqrtg`, which is false, so on a curved
+//! metric it differs from ComputeBFromA::curl by that factor. The AFD sweep
+//! does not use it; it differentiates the stored B, which has the factor.
 //!
 //! A rejected LU is returned as `lu_accepted = false`, not asserted: a
 //! degenerate state can occur in a run, and the caller then drops the

@@ -85,4 +85,3 @@ amr.plot_int        = 5
 amr.derive_plot_vars = rho press eps velx vely velz Bvecx Bvecy Bvecz
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
-grmhd.use_soton_afd = 1

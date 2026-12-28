@@ -36,7 +36,6 @@ struct LoreneUnits
     static constexpr double cactusM = msol_si;
     static inline const double cactusL =
         cactusM * g_si / (c_si * c_si);
-    static inline const double cactusT = cactusL / c_si;
 
     // Bin_NS.cc:73-74
     static inline const double coord_unit = cactusL / 1.0e3;

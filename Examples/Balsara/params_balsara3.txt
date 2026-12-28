@@ -15,7 +15,7 @@
 # particular test: Spritz (arXiv:1912.04794 sec 4.1) switched from PPM to
 # MINMOD, and GRHydro (per arXiv:2512.15846 sec V.A) crashes on this test
 # under PPM and also falls back to MINMOD. This file uses the default
-# AFD-WENO(5,3) reconstruction (grmhd.use_soton_afd = 1);
+# AFD-WENO(5,3) reconstruction;
 # grmhd.afd_force_minmod = 1 switches the AFD sweep to MINMOD. This run
 # may abort or report Con2Prim recovery
 # failures near the shock; that is an expected, documented risk for this
@@ -96,4 +96,3 @@ amr.plot_int = 100
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
 # path; see Examples/AlfvenWave/params.txt for the same selector) ----
-grmhd.use_soton_afd = 1

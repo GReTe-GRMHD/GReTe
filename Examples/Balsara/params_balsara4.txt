@@ -15,7 +15,7 @@
 # clamping near the interface.
 
 # ---- Known issue: this run aborts ----
-# With the default AFD-WENO(5,3) reconstruction (grmhd.use_soton_afd=1)
+# With the default AFD-WENO(5,3) reconstruction
 # the run aborts within the first RHS evaluation (amrex::Abort::0::NaN in
 # GRAmrLevel::post_timestep), preceded by a flood of "GRMHD_ComputeRHS:
 # con2prim failed and could not be corrected" messages and AFD
@@ -110,4 +110,3 @@ amr.plot_int = 100
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
 # path; see Examples/AlfvenWave/params.txt for the same selector) ----
-grmhd.use_soton_afd = 1

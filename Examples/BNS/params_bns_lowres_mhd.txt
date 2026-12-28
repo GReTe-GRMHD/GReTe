@@ -51,7 +51,6 @@ con2prim_rho_strict  = 1.0e-5
 con2prim_z_lim       = 100.0
 
 # --- fluid scheme (MINMOD: robust at the surfaces, see params_bns_amr_track.txt) ---
-grmhd.use_soton_afd     = 1
 grmhd.afd_force_minmod  = 1
 evolution.num_ghosts    = 5
 # Matter-sector AMR interpolation (GRMHDStateInterp): cons | quartic | pc

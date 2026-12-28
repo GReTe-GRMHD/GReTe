@@ -72,7 +72,6 @@ con2prim_z_lim       = 100.0
 #                                evolution.dt_multiplier <= 1/6. Never
 #                                engaged in the runs above: dens stays
 #                                positive, it is tau and S that blow up.
-grmhd.use_soton_afd     = 1
 grmhd.afd_force_minmod  = 1
 evolution.num_ghosts    = 5
 

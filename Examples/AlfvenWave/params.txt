@@ -63,16 +63,8 @@ evolution.max_steps = 100000
 amr.check_int = -1
 amr.plot_int = 10
 
-# ---- fluid scheme selector ----
-# 0 (default) = the legacy GRMHDSweepDirection path (GRMHDFluxes.hpp).
-# 1           = SotonAFDFluid, the AFD-WENO(5,3) path with the per-face
-#               metric and the eq. (14) correction.
-#
-# Path 0 is not usable: it calls GRMHD_FluxJacobian, a stub that aborts
-# (GRMHDExternal.cpp).
-#
-# Path 1 requires evolution.num_ghosts >= 5: ComputeBFromA::curl reads 5
+# ---- fluid scheme ----
+# The sweep needs evolution.num_ghosts >= 5: ComputeBFromA::curl reads 5
 # cells and the sweep reads 4, in separate passes. num_ghosts must not exceed
 # blocking_factor (8 here), which must divide every amr.n_cell entry, and
 # n_proper*max(1, blocking_factor/2) = 8 >= 5.
-grmhd.use_soton_afd = 1

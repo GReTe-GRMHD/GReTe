@@ -68,4 +68,3 @@ amr.check_int       = -1
 amr.plot_int         = 5
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE ----
-grmhd.use_soton_afd = 1

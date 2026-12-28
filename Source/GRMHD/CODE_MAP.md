@@ -38,16 +38,13 @@ order of 5.00 (the centred `weno_deriv_o5` only reaches 4).
 
 ## External interface and data types
 
-### `GRMHDExternal.hpp` / `GRMHDExternal.cpp`
-Declarations of the three pieces the design deliberately leaves to be
-"supplied externally": the HLLE Riemann solver, the GRMHD flux Jacobian,
-and the ideal-MHD stress-energy tensor. Also the module's common plain-data
+### `GRMHDExternal.hpp`
+Declarations of the HLLE Riemann solver and the ideal-MHD stress-energy
+tensor. Also the module's common plain-data
 structs: `GRMHDPrimState` (rho, press, eps, vel^i, B^i), `GRMHDConsState`
 (dens, scon_i, tau) and `GRMetricState` (alpha, beta^i, gamma_ij). The HLLE
 solver and the stress-energy tensor are defined header-only in
-`SotonHLLE.hpp` / `SotonEMTensor.hpp`; only `GRMHD_FluxJacobian` is a
-stub in the `.cpp` that calls `amrex::Abort()` (reached only on the legacy
-`use_soton_afd = 0` path).
+`SotonHLLE.hpp` / `SotonEMTensor.hpp`.
 
 Most important expression: the ideal-MHD stress-energy tensor (given in the
 header comment):
@@ -134,24 +131,7 @@ g^{00} = −1/α² ,  g^{0i} = β^i/α² ,  g^{ij} = γ^{ij} − β^i β^j/α²
 
 ---
 
-## Flux divergence: legacy path
-
-### `GRMHDFluxes.hpp`
-Dimension-by-dimension AFD AO(5,3) + HLLE update for the fluid conserved
-sector `(dens, scon, tau)` (original/legacy path; used when
-`use_soton_afd = 0`). Each direction is an independent 1-D sweep:
-reconstruct the primitives to both cell edges, assemble the two Riemann
-states at the `(i±1/2)` faces and call the external HLLE, then add the
-correction series using the flux Jacobian and the centre derivative.
-Several modelling simplifications are made deliberately and listed in
-`README.md` (same face stencil for both faces, cell-centred metric for both
-faces, mixed-order `A ∂_x Q` term).
-
-Most important expression: the conserved update:
-```
-∂_t Q_i  +=  −( F_num_{i+1/2} − F_num_{i−1/2} ) / dx
-F_num = F_HLLE + c0·dx²·(∂²f)  +  c1·dx⁴·(∂⁴f) ,   f = A(Q)·∂_x Q
-```
+## Geometric sources
 
 ### `GRMHDSources.hpp`
 The metric-time-derivative-free geometric source terms (momentum and
@@ -261,8 +241,7 @@ Most important expressions:
 
 ### `SotonAFDFluid.hpp`
 The AFD-WENO(5,3) dimension-by-dimension sweep for the fluid conserved
-sector, the default alternative to the legacy `GRMHDSweepDirection`. The
-recipe: (1) gather the
+sector. The recipe: (1) gather the
 stencil; (2) reconstruct each **primitive** component to the face states
 with `weno_recon_o5`; (3) give each face its own 6th-order metric; (4)
 `GRMHD_HLLE` at each face; (5) build the `G` mesh at five cell centres; (6)
@@ -286,15 +265,12 @@ F_num = F_HLLE  −  (dx²/24)·d1(G)  +  (7 dx⁴/5760)·d3(G)
 The top-level driver `GRMHD_ComputeRHS` that ties everything together.
 Called directly from `AlfvenWaveLevel::specific_eval_rhs`, *alongside* (not
 through) `CCZ4RHSWithMatter`. Four passes: (1) device: `B = background +
-curl(A)` into the primitive cache; (2) host: con2prim fills
-`rho/press/eps/vel` (a host-side pass, although the con2prim engine
-itself is GPU-capable);
+curl(A)` into the primitive cache; (2) device: con2prim fills
+`rho/press/eps/vel`;
 (3) device: AFD+HLLE fluid sweep + geometric sources
 into `rhs`'s `dens/scon/tau`; (4) device: vector/scalar-potential RHS into
-`rhs`'s `Avec/Psi`. The `use_soton_afd` flag selects pass 3's fluid sweep
-(legacy `GRMHDSweepDirection` or the new `SotonAFDFluid`); the AFD path
-requires at least 6/9 ghost cells per direction and aborts with an explicit
-message if they are missing. It also reports the AFD correction-drop counters
+`rhs`'s `Avec/Psi`. The sweep needs `evolution.num_ghosts >= 5` and aborts
+with an explicit message if they are missing. It also reports the AFD correction-drop counters
 each RHS evaluation.
 
 Most important expression: total RHS assembly:

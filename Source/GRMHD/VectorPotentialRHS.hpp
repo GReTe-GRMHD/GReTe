@@ -93,7 +93,7 @@ dAm_dt(amrex::Real E_m, const amrex::Real G_A_stencil[stencil_size],
 //! d_t Psi at the current cell: -sum_j d_j F_Psi^j - xi*alpha*Psi.
 //! `F_Psi_stencils[j]` must hold F_Psi^j over the same offset range as
 //! dAm_dt's stencil, along direction j, for j = 0,1,2
-//! (dimension-by-dimension sum, same rule as GRMHDFluxes.hpp).
+//! (dimension-by-dimension sum).
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
 dPsi_dt(const amrex::Real F_Psi_stencils[3][stencil_size], amrex::Real dx,
        amrex::Real xi, amrex::Real alpha, amrex::Real Psi)

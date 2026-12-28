@@ -54,11 +54,8 @@ enum
 //! `prim_mf` is the derived-primitives cache (GRHydroPrimVariables.hpp). It
 //! is owned by the caller and is not part of the evolved state.
 //!
-//! `use_soton_afd` selects the fluid sweep: `true` for `SotonAFDFluid`,
-//! `false` for the legacy `GRMHDSweepDirection` (GRMHDFluxes.hpp). The
-//! parameter `grmhd.use_soton_afd` can also turn the AFD sweep on. It needs
-//! 5 state ghost cells (`evolution.num_ghosts`) and 4 on the primitive and
-//! metric caches, and aborts otherwise.
+//! The fluid sweep (SotonAFDFluid.hpp) needs 5 state ghost cells
+//! (`evolution.num_ghosts`) and 4 on the primitive and metric caches, and aborts otherwise.
 void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf,
                       amrex::MultiFab &prim_mf, amrex::MultiFab &rhs_mf,
                       const amrex::MultiFab &metric_mf,
@@ -66,8 +63,7 @@ void GRMHD_ComputeRHS(const amrex::MultiFab &state_mf,
                       const amrex::Geometry &geom,
                       const GRHydroCon2Prim &con2prim, amrex::Real dx,
                       amrex::Real xi_damping,
-                      amrex::Real adiabatic_gamma,
-                      bool use_soton_afd = false);
+                      amrex::Real adiabatic_gamma);
 
 //! Recovers `prim_mf` from `state_mf` alone (curl(Avec) and con2prim),
 //! outside a full RHS evaluation. GRMHDAmrLevel::specific_post_regrid needs
@@ -86,7 +82,6 @@ void GRMHD_RecoverPrimitives(const amrex::MultiFab &state_mf,
                              const amrex::MultiFab &metric_mf,
                              const amrex::Geometry &geom,
                              const GRHydroCon2Prim &con2prim, amrex::Real dx,
-                             bool use_soton_afd = false,
                              amrex::MultiFab *cons_reset_mf = nullptr);
 
 //! The uniform background magnetic field, read once from the parameter file

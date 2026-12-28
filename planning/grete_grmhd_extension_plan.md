@@ -13,8 +13,7 @@ Each example's `GNUmakefile` includes AMReX's own `Make.package` files and
 GRTeclyn's `Make.defs`/`Make.rules`, and collects the sources of GRTeclyn's
 `Source/*` directories, `Source/GRMHD` and the example directory itself
 with wildcards (GRTeclyn ships no `Source/*/Make.package` manifests). The
-layout mirrors GRTeclyn's own (`Source/`, `Examples/`, `Tests/`). No external con2prim
-library is linked.
+layout mirrors GRTeclyn's own (`Source/`, `Examples/`, `Tests/`).
 
 ## 2. Variable conventions: GRHydro naming throughout
 
@@ -67,19 +66,13 @@ and all three sweeps contribute to the same RK-stage RHS (this is not
 Strang splitting). The AFD method itself is described in
 [afd_weno_vs_finite_volume](afd_weno_vs_finite_volume.md).
 
-There are two sweeps, selected by `grmhd.use_soton_afd`:
-
-- **`SotonAFDFluid`** (`use_soton_afd = 1`, used by every shipped
-  parameter file). Per direction: reconstruct the primitives to the faces
-  with `weno_recon_o5`, interpolate the metric to each face with a
-  6th-order pointwise stencil, call HLLE at each face, build
-  `G = A d_i U + C_m d_i g_m` from the full AFD Jacobian
-  (`SotonAFDJacobian.hpp`, `SotonAFDTotalFlux.hpp`) and add the eq. (14)
-  correction. `grmhd.afd_force_minmod = 1` replaces WENO(5,3) with a MINMOD
-  reconstruction and skips the correction.
-- **`GRMHDSweepDirection`** (`use_soton_afd = 0`, `GRMHDFluxes.hpp`), the
-  legacy sweep. It uses the cell-centred metric at both faces and needs
-  `GRMHD_FluxJacobian`, which is not implemented (§8).
+The sweep is **`SotonAFDFluid`**. Per direction: reconstruct the primitives to the faces
+with `weno_recon_o5`, interpolate the metric to each face with a
+6th-order pointwise stencil, call HLLE at each face, build
+`G = A d_i U + C_m d_i g_m` from the full AFD Jacobian
+(`SotonAFDJacobian.hpp`, `SotonAFDTotalFlux.hpp`) and add the eq. (14)
+correction. `grmhd.afd_force_minmod = 1` replaces WENO(5,3) with a MINMOD
+reconstruction and skips the correction.
 
 The geometric source terms are added once per cell, not once per
 direction (`GRMHDSources.hpp`, from [spritz_equations](spritz_equations.md)
@@ -124,7 +117,7 @@ recovered are reset to the atmosphere and counted. $Y_e$ is not evolved.
 
 ## 8. Externally specified interfaces
 
-`GRMHDExternal.hpp` declares three functions the rest of the module calls:
+`GRMHDExternal.hpp` declares the functions the rest of the module calls:
 
 - **HLLE solver** (`GRMHD_HLLE`): implemented header-only in
   `SotonHLLE.hpp`.
@@ -135,10 +128,6 @@ recovered are reset to the atmosphere and counted. $Y_e$ is not evolved.
   core, with
   $T^{\mu\nu}=(\rho h+b^2)u^\mu u^\nu+(p_\mathrm{gas}+p_\mathrm{mag})g^{\mu\nu}-b^\mu b^\nu$
   ([spritz_equations](spritz_equations.md) §2).
-- **Flux Jacobian** (`GRMHD_FluxJacobian`, 5×5 on the fluid sector, B
-  fixed): only the legacy sweep needs it, and it is not implemented; the
-  stub in `GRMHDExternal.cpp` aborts. The AFD sweep uses
-  `SotonAFDJacobian.hpp` instead.
 
 ## 9. Boundary conditions and ghost zones
 
@@ -159,14 +148,10 @@ the fluid sweep are evaluated one after the other, not nested.
 - **Multi-dimensional AFD.** The dimension-by-dimension extension (§4, §5)
   is the standard approach for FD-WENO schemes, but it has not been checked
   against Balsara's paper for multi-D-specific correction terms.
-- **Legacy sweep.** `GRMHDSweepDirection` lacks a flux Jacobian (§8), uses
-  the cell-centred metric at both faces, and builds its correction from a
-  flat-space estimate of the conserved state.
 - **Levi-Civita factors.** `VectorPotentialRHS::electric_field` uses the
   flat Levi-Civita symbol on lowered velocity components. The standalone
-  `SotonAFDJacobian::soton_afd_block_HA` and `SotonAFDFluid::curl_of_dA`
-  omit the `1/sqrt(gamma)` factor that `ComputeBFromA::curl` applies; the
-  AFD sweep does not use them.
+  `SotonAFDJacobian::soton_afd_block_HA` omits the `1/sqrt(gamma)` factor
+  that `ComputeBFromA::curl` applies; the AFD sweep does not use it.
 - **AO(7,3).** Not used. See
   [afd_weno_vs_finite_volume](afd_weno_vs_finite_volume.md) §6 before
   raising the order.

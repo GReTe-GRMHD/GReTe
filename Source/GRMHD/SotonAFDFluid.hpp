@@ -17,9 +17,7 @@
 #include <AMReX_REAL.H>
 
 //! The AFD-WENO(5,3) dimension-by-dimension sweep for the fluid conserved
-//! variables (dens, scon_{x,y,z}, tau). The legacy alternative is
-//! `GRMHDSweepDirection::add_flux_divergence` (GRMHDFluxes.hpp), selected by
-//! grmhd.use_soton_afd = 0.
+//! variables (dens, scon_{x,y,z}, tau).
 //!
 //! Steps:
 //!   1. Gather the stencil along `direction`.
@@ -70,38 +68,6 @@ inline constexpr int n_prim = 9;
 //! (alpha, beta{x,y,z}, gxx, gxy, gxz, gyy, gyz, gzz), the index order of
 //! the geometry term `C_m`.
 inline constexpr int n_metric = 10;
-
-//! `d_i B` at one cell, by applying the frozen-weight discrete curl to
-//! `d_i A`.
-//!
-//! `dA[j][k]` holds `d_i A_k` at the cell offset `m` along direction `j`,
-//! indexed `dA[j][k][m + 2]`. The weights (`curl_stencil_w`) and the
-//! sqrt(gamma) convention (`soton_afd_curl_includes_inv_sqrtg`) are those of
-//! `soton_afd_block_HA`.
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-curl_of_dA(const Real dA[3][3][SotonAFDJacobian::curl_stencil_n],
-          const Real dx[3], Real sqrtg, Real dB[3])
-{
-    Real dcurl[3][3]; // dcurl[j][k] = d_j (d_i A_k)
-    for (int j = 0; j < 3; ++j)
-        for (int k = 0; k < 3; ++k)
-        {
-            Real s = 0.0;
-            for (int m = 0; m < SotonAFDJacobian::curl_stencil_n; ++m)
-                s += SotonAFDJacobian::curl_stencil_w[m] * dA[j][k][m];
-            dcurl[j][k] = s / dx[j];
-        }
-
-    for (int a = 0; a < 3; ++a)
-    {
-        Real s = 0.0;
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k)
-                s += SotonAFDJacobian::levi_civita(a, j, k) * dcurl[j][k];
-        dB[a] = SotonAFDJacobian::soton_afd_curl_includes_inv_sqrtg ? s / sqrtg
-                                                                    : s;
-    }
-}
 
 //! Adds `-(F_num_{i+1/2} - F_num_{i-1/2})/dx` to `rhs_out` for one cell and
 //! one direction; call once per direction per RK stage and accumulate.

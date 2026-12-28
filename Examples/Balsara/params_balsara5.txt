@@ -80,4 +80,3 @@ amr.plot_int = 100
 
 # ---- fluid scheme selector: AFD-WENO(5,3) + SotonHLLE (the only tested
 # path; see Examples/AlfvenWave/params.txt for the same selector) ----
-grmhd.use_soton_afd = 1

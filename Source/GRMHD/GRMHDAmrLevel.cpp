@@ -8,6 +8,7 @@
 #include "GRMHDAmrLevel.hpp"
 
 #include "Con2PrimMethodParam.hpp"
+#include "GRHydroPrimVariables.hpp"
 #include "GRMHDRHS.hpp"
 #include "GRMHDStateInterp.hpp"
 #include "SimulationParameters.hpp"
@@ -245,8 +246,7 @@ void GRMHDAmrLevel::specific_advance()
 
     const Real dx = Geom().CellSize(0);
     GRMHD_RecoverPrimitives(state_filled, *m_prim_mf, *m_metric_mf, Geom(),
-                            *m_con2prim, dx, /*use_soton_afd=*/false,
-                            &state_new);
+                            *m_con2prim, dx, &state_new);
 }
 
 namespace

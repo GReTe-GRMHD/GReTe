@@ -53,8 +53,7 @@ Table III).
 
 Expects the same sibling checkouts as `Examples/AlfvenWave` (see that
 example's README): `../../../GRTeclyn`, `../../../amrex` (override with
-`GRTECLYN_HOME`/`AMREX_HOME` if laid out differently). No external
-con2prim library is needed.
+`GRTECLYN_HOME`/`AMREX_HOME` if laid out differently).
 
 ```bash
 cd Examples/Balsara

@@ -52,14 +52,6 @@
 #define AMREX_FORCE_INLINE inline
 #endif
 
-#ifdef AMREX_REAL_H_ // only when compiled inside the real AMReX build
-// File-scope includes for the device functor below; must not be nested
-// inside namespace bns.
-#include "Coordinates.hpp"
-#include "GRHydroPrimVariables.hpp"
-#include "StateVariables.hpp"
-#endif
-
 namespace bns
 {
 
@@ -174,39 +166,6 @@ seed_vector_potential(const SeedFieldParams &p, double x, double y, double z,
     }
     }
 }
-
-#ifdef AMREX_REAL_H_ // only when compiled inside the real AMReX build
-//! Device functor: reads press (and rho for tov_density) from `prim`,
-//! writes c_Avecx..c_Avecz and c_Psi=0 into `state`.  Coordinates are
-//! measured from `centre` (code units).
-struct SeedMagneticFieldFunctor
-{
-    SeedFieldParams params;
-    amrex::GpuArray<amrex::Real, 3> centre{0.0, 0.0, 0.0};
-
-    template <class PrimA4, class StateA4>
-    AMREX_GPU_DEVICE void operator()(int ix, int iy, int iz, amrex::Real dx,
-                                     const PrimA4 &prim,
-                                     const StateA4 &state) const
-    {
-        const Coordinates coords(amrex::IntVect(ix, iy, iz), dx,
-                                 {centre[0], centre[1], centre[2]});
-        const double press = prim(ix, iy, iz, p_press);
-        // p_rho is read for tov_density only; other types get 0.0 so we
-        // never touch a component that may be out of range.
-        const double rho   = (params.type == SeedFieldType::tov_density)
-                                 ? static_cast<double>(prim(ix, iy, iz, p_rho))
-                                 : 0.0;
-        double Ax = 0.0, Ay = 0.0, Az = 0.0;
-        seed_vector_potential(params, coords.x, coords.y, coords.z, press, rho,
-                              Ax, Ay, Az);
-        state(ix, iy, iz, c_Avecx) = Ax;
-        state(ix, iy, iz, c_Avecy) = Ay;
-        state(ix, iy, iz, c_Avecz) = Az;
-        state(ix, iy, iz, c_Psi)   = 0.0;
-    }
-};
-#endif
 
 } // namespace bns
 
